@@ -68,6 +68,14 @@ public:
     /// Removes a waiting item with its graphics, and logs it as skipped. An index that does not exist does nothing.
     void remove(usize index, s64 now_ms, std::string_view person);
 
+    /// Shows a graphic over the item on air now, because a person asks for it. The rundown does not change.
+    /// @param graphic  An item of a secondary kind. The time from its start to its end is its length. Without a
+    ///                 length, it stays until the item on air ends, but at most for 24 hours.
+    /// @param now_ms   The time, UTC.
+    /// @param person   The person, for the log.
+    /// @return ErrorCode::conflict when nothing is on air, or the error of start().
+    [[nodiscard]] Result<void> show_graphic(RundownItem graphic, s64 now_ms, std::string_view person);
+
     /// Gives the item on air with its real start and its expected end, or null.
     [[nodiscard]] const RundownItem* current() const noexcept { return current_ ? &current_->item : nullptr; }
 

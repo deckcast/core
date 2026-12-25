@@ -104,6 +104,28 @@ void RundownRunner::remove(usize index, s64 now_ms, std::string_view person) {
     prepared_ = prepared_ && index != 0;
 }
 
+/// The graphic has no planned start, because it is not in the rundown.
+Result<void> RundownRunner::show_graphic(RundownItem graphic, s64 now_ms, std::string_view person) {
+    constexpr s64 day_ms = 24 * 3'600'000;
+    if (!graphic.secondary()) {
+        return fail(ErrorCode::invalid_argument, "The item is not a graphic.");
+    }
+    if (!current_) {
+        return fail(ErrorCode::conflict, "Nothing is on air under the graphic.");
+    }
+    const s64 length_ms = graphic.ends_ms - graphic.starts_ms;
+    graphic.starts_ms = 0;
+    graphic.ends_ms = length_ms > 0 ? length_ms : day_ms;
+    Playing playing = playing_of(std::move(graphic), now_ms, 0, person);
+    prepare(playing.item);
+    if (auto started = start(playing.item, {now_ms, 0, false}); !started) {
+        log(entry_of(playing.item, AsRunState::failed, 0, now_ms, now_ms, person));
+        return started;
+    }
+    shown_.push_back(std::move(playing));
+    return {};
+}
+
 /// Follows the rules of advance() without a change.
 std::vector<RundownItem> RundownRunner::forecast(s64 now_ms) const {
     std::vector<RundownItem> out;
@@ -251,7 +273,7 @@ void RundownRunner::finish(s64 at_ms, bool cut, std::string_view person) {
     for (const Playing& graphic : shown_) {
         stop(graphic.item, at_ms, cut);
         log(entry_of(graphic.item, cut ? AsRunState::cut : AsRunState::played, graphic.planned_ms,
-                     graphic.item.starts_ms, at_ms, {}));
+                     graphic.item.starts_ms, at_ms, graphic.person));
     }
     shown_.clear();
     for (const Playing& graphic : graphics_) {
@@ -285,7 +307,8 @@ void RundownRunner::advance_graphics(s64 now_ms) {
             const Playing done = std::move(shown_[i]);
             shown_.erase(shown_.begin() + static_cast<std::ptrdiff_t>(i));
             stop(done.item, done.item.ends_ms, false);
-            log(entry_of(done.item, AsRunState::played, done.planned_ms, done.item.starts_ms, done.item.ends_ms, {}));
+            log(entry_of(done.item, AsRunState::played, done.planned_ms, done.item.starts_ms, done.item.ends_ms,
+                         done.person));
         } else {
             ++i;
         }

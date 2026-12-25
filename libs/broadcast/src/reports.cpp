@@ -279,6 +279,29 @@ Report alarm_report(const ReportScope& scope, std::span<const Alarm> alarms) {
     return report;
 }
 
+/// An alert that did not go on air has no start and no end.
+Report emergency_report(const ReportScope& scope, std::span<const Alert> alerts) {
+    Report report = start_report("Emergency alerts", scope,
+                                 {{"Received", 2},
+                                  {"Level", 0.8F},
+                                  {"Event", 1.8F},
+                                  {"Area", 2},
+                                  {"State", 0.9F},
+                                  {"Start", 2},
+                                  {"End", 2},
+                                  {"Person", 1.2F}});
+    usize aired = 0;
+    report.rows.reserve(alerts.size());
+    for (const Alert& a : alerts) {
+        report.rows.push_back({time_text(scope.zone, a.received_ms), std::string(name_of(a.level)), a.event, a.area,
+                               std::string(name_of(a.state)), optional_time(scope.zone, a.starts_ms),
+                               optional_time(scope.zone, a.ends_ms), a.person});
+        aired += a.starts_ms != 0 ? 1U : 0U;
+    }
+    report.totals = {{"Alerts", std::to_string(alerts.size())}, {"Alerts on air", std::to_string(aired)}};
+    return report;
+}
+
 /// A key has the texts only when there is no library item, because a person can correct the texts during the month.
 std::vector<MusicUse> music_use(std::span<const AsRunEntry> entries, std::span<const RecordingCodes> codes) {
     const CodeIndex index(codes);

@@ -3,9 +3,9 @@
 #pragma once
 
 /// @file
-/// The reports of a station: the as-run log, the proof of play of the adverts, the use of music for the royalties, and
-/// the alarms. Each function gives a dc::Report, and a dc::ReportWriter makes a CSV or a PDF file from it. The report
-/// for SoundExchange has its own text format.
+/// The reports of a station: the as-run log, the proof of play of the adverts, the use of music for the royalties, the
+/// alarms and the emergency alerts. Each function gives a dc::Report, and a dc::ReportWriter makes a CSV or a PDF file
+/// from it. The report for SoundExchange has its own text format.
 
 #include <deckcast/base/report.hpp>
 #include <deckcast/base/result.hpp>
@@ -14,6 +14,7 @@
 #include <deckcast/broadcast/alarm_log.hpp>
 #include <deckcast/broadcast/as_run.hpp>
 #include <deckcast/broadcast/campaign.hpp>
+#include <deckcast/broadcast/emergency.hpp>
 
 #include <span>
 #include <string>
@@ -38,6 +39,9 @@ struct ReportScope {
 
 /// Makes the report of the alarms, with the person who answered each one.
 [[nodiscard]] Report alarm_report(const ReportScope& scope, std::span<const Alarm> alarms);
+
+/// Makes the report of the emergency alerts, with the times on air and the last person of each one.
+[[nodiscard]] Report emergency_report(const ReportScope& scope, std::span<const Alert> alerts);
 
 /// Makes the report of the campaigns: the target, the plays, and the plays that are left at the end of the report.
 /// @param scope      The time of the report.
