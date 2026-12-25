@@ -9,10 +9,8 @@
 # link to it.
 # SIMD is off: the plain C++ raster code gives the same result on x86 and ARM.
 
-FetchContent_Declare(thorvg
-  GIT_REPOSITORY https://github.com/thorvg/thorvg.git
-  GIT_TAG 47658a80842f3b3182aded036190edf459beabe7 # v1.1.4
-  GIT_SHALLOW FALSE)
+dc_declare_github(thorvg thorvg/thorvg 47658a80842f3b3182aded036190edf459beabe7 # v1.1.4
+  4ae5c0e9e4c8f22712c310b0302a3188776f586280f9ec35e45a19a30a633cc0)
 FetchContent_GetProperties(thorvg)
 if(NOT thorvg_POPULATED)
   FetchContent_Populate(thorvg)
