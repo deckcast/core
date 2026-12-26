@@ -17,6 +17,7 @@
 #include <deckcast/venue/singer_store.hpp>
 #include <deckcast/venue/song_pool.hpp>
 
+#include <optional>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -124,6 +125,7 @@ private:
 
 /// Where a guest is in the list of the singers.
 struct GuestTurn {
+    SongId song{0};      ///< The ID of the song.
     s64 place{0};        ///< The place in the turns, from 1.
     s64 wait_ms{0};      ///< The time until the turn, approximately.
     std::string title;   ///< The song.
@@ -205,6 +207,9 @@ public:
 
     GuestDesk(const GuestDesk&) = delete;
     GuestDesk& operator=(const GuestDesk&) = delete;
+
+    /// Finds the phone with a key. Gives no value for a phone that did nothing yet.
+    [[nodiscard]] Result<std::optional<GuestPhone>> find(std::string_view key) { return guests_.find(night_, key); }
 
     /// Gives the phone with a key, and adds it at its first visit.
     [[nodiscard]] Result<GuestPhone> visit(std::string_view key) { return guests_.visit(night_, key); }

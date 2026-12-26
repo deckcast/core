@@ -1,0 +1,54 @@
+# dc_venue_web
+
+`dc_venue_web` is layer 3 of core, in the `venue` kit. It is the web page on which guests ask for songs, vote, sign up to sing and send messages to the screens. A guest opens it on a phone, with no app and no sign-in.
+
+It uses `dc_venue` for the rules and `dc_server` for the routes. A program with no network (`DC_WITH_NET=OFF`) does not have this library.
+
+## Use
+
+```cpp
+dc::venue_web::GuestSiteOptions options;
+options.venue = "The Anchor";
+dc::venue_web::GuestSite site({desk, requests, singers, songs, songs_to_sing}, options);
+
+dc::server::Api api;
+site.add_routes(api.router);
+auto server = dc::server::make_web_server(std::move(api), server_options);
+```
+
+The page is at `/tonight`. The site must live longer than the server, and the pools must not change while the site exists.
+
+- `song_started()` and `song_ended()` tell the guests what plays. The songs also go into "Played tonight".
+- `change()` changes the rules or the hours while the server runs.
+- `phones_now()` gives the number of phones that have the page open.
+
+The stores of the site are for one thread at a time, and the site has the lock. Do not use the same store objects in the window of the program. Open the database a second time for the staff page.
+
+## Routes
+
+All the routes are below `/tonight`. An action has a JSON body, and its reply has `answer` (refer to `GuestAnswer` in [venue.md](venue.md#guest-page)), `id` and `wait_ms`.
+
+| Route | Function |
+| --- | --- |
+| `GET /tonight`, `/guest.css`, `/guest.js` | The files of the page. They are in the library, so there is no folder with web files |
+| `GET /state` | What the phone shows: the parts, the song that plays, the requests with their votes, and the turns of the guest |
+| `GET /songs?part=songs&find=text` | At most 50 songs. `part=singing` searches the songs to sing |
+| `POST /name` | `{"name": "Maya"}` |
+| `POST /songs` | `{"track": 12}`: asks the DJ |
+| `POST /votes` | `{"request": 3}` |
+| `POST /singing`, `DELETE /singing/{id}` | `{"track": 12}`: adds or removes a song to sing |
+| `POST /messages` | `{"text": "Happy birthday"}`: waits for the staff |
+
+The page reads the state every 5 seconds, and not when it is in the background.
+
+## Safety
+
+- **No access to the program.** The routes give only the data of the page. No route gives a file, a setting, or the name of a different guest.
+- **Key of a phone.** The server makes a random key of 32 bytes in a cookie. The script of the page cannot read it, and the browser does not send it from a different site. Set `https` when the server uses HTTPS.
+- **Only looking.** A phone gets a row in the database at its first action. A phone that only looks costs nothing.
+- **Limits.** One address can add 5 new phones in 15 minutes, because a person can remove the cookie. Behind a proxy, all the phones have one address: use a larger `new_phones` then.
+- **Texts.** The page shows the texts of other persons as text only. The Content-Security-Policy header permits only the script of the server.
+
+## Benchmarks
+
+`dc_venue_web_bench` measures the state for one phone with 50, 200 and 1,000 phones, and a search. With 1,000 phones, a state takes about 0.5 ms. These phones ask 200 times a second, which is about 10 percent of the time of the lock. All the phones share the lists, which come from the database once a second.

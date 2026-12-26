@@ -3,19 +3,14 @@
 #include "secrets.hpp"
 
 #include <deckcast/base/crypto.hpp>
+#include <deckcast/server/random.hpp>
 
 #include <openssl/rand.h>
 
 #include <chrono>
 #include <vector>
 
-namespace dc::server::detail {
-
-/// Reads the clock of the system.
-s64 now_ms() noexcept {
-    return std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::system_clock::now().time_since_epoch())
-        .count();
-}
+namespace dc::server {
 
 /// Uses the random source of OpenSSL.
 Result<std::string> random_hex(usize bytes) {
@@ -24,6 +19,14 @@ Result<std::string> random_hex(usize bytes) {
         return fail(ErrorCode::internal, "The random source of OpenSSL failed.");
     }
     return to_hex(random);
+}
+
+namespace detail {
+
+/// Reads the clock of the system.
+s64 now_ms() noexcept {
+    return std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::system_clock::now().time_since_epoch())
+        .count();
 }
 
 /// The scheme can have upper-case and lower-case letters.
@@ -41,4 +44,6 @@ std::string_view bearer(std::string_view header) noexcept {
     return header.substr(scheme.size());
 }
 
-}  // namespace dc::server::detail
+}  // namespace detail
+
+}  // namespace dc::server

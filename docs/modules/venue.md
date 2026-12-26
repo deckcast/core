@@ -152,7 +152,7 @@ The list of the guests is in memory and in one program.
 
 ## Guest page
 
-`GuestDesk` has the rules of the page that guests open on a phone. It has no network. The web page and the staff page call it. The page has these parts, each a subclass of `GuestPart`:
+`GuestDesk` has the rules of the page that guests open on a phone. It has no network. The web page in [dc_venue_web](venue_web.md) and the staff page call it. The page has these parts, each a subclass of `GuestPart`:
 
 | Part | Actions | Default limits |
 | --- | --- | --- |

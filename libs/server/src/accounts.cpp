@@ -13,6 +13,8 @@
 
 #include "secrets.hpp"
 
+#include <deckcast/server/random.hpp>
+
 namespace dc::server {
 
 namespace {
@@ -91,7 +93,7 @@ Result<PasswordHash> PasswordHash::make(std::string_view password) {
         return fail(ErrorCode::invalid_argument,
                     "The password must have at least " + std::to_string(min_length) + " characters.");
     }
-    auto salt = detail::random_hex(16);
+    auto salt = random_hex(16);
     if (!salt) {
         return salt.error();
     }
@@ -227,7 +229,7 @@ SessionStore::SessionStore(std::string service) : service_(service), accounts_(s
 
 /// The update has the old hash in its condition. Thus a session never starts with a password that was just changed.
 Result<std::string> SessionStore::open(db::Connection& connection, const AccountSecret& account) const {
-    auto random = detail::random_hex(32);
+    auto random = random_hex(32);
     if (!random) {
         return random;
     }

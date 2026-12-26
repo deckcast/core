@@ -60,19 +60,24 @@ s64 read_number(const db::Statement& s) {
 /// Names the entity.
 GuestStore::GuestStore(Opened opened) : OpenVenueStore(std::move(opened), guests_entity) {}
 
+/// A key that is too long is in no row.
+Result<std::optional<GuestPhone>> GuestStore::find(NightId night, std::string_view key) {
+    auto rows = db::read_rows(*db_, phone_columns, "WHERE night_id = ? AND phone_key = ?", {night, std::string(key)},
+                              read_phone);
+    if (!rows) {
+        return rows.error();
+    }
+    return rows.value().empty() ? std::optional<GuestPhone>{} : std::move(rows.value().front());
+}
+
 /// Looks with no lock first, because most visits are of a phone that is there.
 Result<GuestPhone> GuestStore::visit(NightId night, std::string_view key) {
     if (key.empty() || key.size() > max_key) {
         return fail(ErrorCode::invalid_argument, "The key of the phone is empty or too long.");
     }
-    const std::string text(key);
-    const auto find = [&] {
-        return db::read_row(*db_, phone_columns, "WHERE night_id = ? AND phone_key = ?", {night, text}, read_phone,
-                            no_phone);
-    };
-    auto found = find();
-    if (found || found.error().code != ErrorCode::not_found) {
-        return found;
+    auto found = find(night, key);
+    if (!found || found.value()) {
+        return found ? Result<GuestPhone>(*std::move(found).value()) : Result<GuestPhone>(found.error());
     }
     auto batch = Batch::begin(*db_);
     if (!batch) {
@@ -82,10 +87,11 @@ Result<GuestPhone> GuestStore::visit(NightId night, std::string_view key) {
         return locked.error();
     }
     // A second page of the same phone can add it before the lock.
-    found = find();
-    if (found || found.error().code != ErrorCode::not_found) {
-        return found;
+    found = find(night, key);
+    if (!found || found.value()) {
+        return found ? Result<GuestPhone>(*std::move(found).value()) : Result<GuestPhone>(found.error());
     }
+    const std::string text(key);
     auto id = insert_row(night,
                          "INSERT INTO venue_phone (night_id, phone_key, guest_name, singer_id, is_blocked) "
                          "VALUES (?, ?, '', 0, 0)",

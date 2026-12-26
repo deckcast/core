@@ -1,0 +1,57 @@
+<!doctype html>
+<!-- SPDX-License-Identifier: GPL-3.0-or-later -->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Tonight</title>
+<link rel="stylesheet" href="/tonight/guest.css">
+<script src="/tonight/guest.js" defer></script>
+</head>
+<body>
+<header><h1 id="venue">Tonight</h1><span>tonight</span></header>
+<main>
+  <p id="offline" class="notice bad" role="status" hidden>The page has no connection. Use the Wi-Fi of the venue.</p>
+  <section class="card" id="now" aria-live="polite">
+    <h2 id="now-label">Now playing</h2>
+    <p class="big" id="now-title">No song plays now</p>
+    <p class="sub" id="now-sub"></p>
+  </section>
+  <nav id="tabs" role="tablist" aria-label="Parts of the page"></nav>
+  <p id="notice" class="notice" role="status" hidden></p>
+
+  <form id="name-form" class="card" hidden>
+    <label for="name">Your name</label>
+    <p class="sub">The host and the DJ see it. It shows on the screens when you sing.</p>
+    <div class="row"><input id="name" maxlength="60" autocomplete="given-name" required><button>Save</button></div>
+  </form>
+
+  <section id="find" role="tabpanel" hidden>
+    <div id="requests-box" hidden>
+      <h2>Vote for the next songs</h2>
+      <ul class="card list" id="requests"></ul>
+    </div>
+    <div id="turns-box" hidden>
+      <h2>Your songs</h2>
+      <ul class="card list" id="turns"></ul>
+    </div>
+    <label for="search">Find a song</label>
+    <input id="search" type="search" maxlength="100" placeholder="Title or artist" autocomplete="off">
+    <ul class="card list" id="songs"></ul>
+  </section>
+
+  <form id="message-form" class="card" role="tabpanel" hidden>
+    <label for="message">Message to the screens</label>
+    <p class="sub">The staff reads each message before it shows.</p>
+    <textarea id="message" maxlength="140" rows="3" required></textarea>
+    <button>Send</button>
+  </form>
+
+  <section id="played" role="tabpanel" hidden>
+    <h2>Played tonight</h2>
+    <ul class="card list" id="played-list"></ul>
+  </section>
+</main>
+<noscript><p class="notice bad">This page needs JavaScript.</p></noscript>
+</body>
+</html>

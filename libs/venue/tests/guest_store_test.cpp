@@ -80,6 +80,8 @@ TEST_P(Guests, APhoneComesBack) {
     EXPECT_EQ(again.value().singer, 12);
     EXPECT_FALSE(again.value().blocked);
     EXPECT_NE(store_->visit(night_, "key-2").value().id, phone_);
+    EXPECT_EQ(store_->find(night_, "key-1").value()->id, phone_);
+    EXPECT_FALSE(store_->find(night_, "key-9").value().has_value());
     EXPECT_EQ(store_->visit(night_, "").error().code, ErrorCode::invalid_argument);
     EXPECT_EQ(store_->visit(night_ + 100, "key-1").error().code, ErrorCode::not_found);
     EXPECT_EQ(store_->phone(night_ + 100, phone_).error().code, ErrorCode::not_found);

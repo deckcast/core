@@ -41,7 +41,7 @@ set(_dc_kit_broadcast broadcast)
 set(_dc_kit_broadcast_screens broadcast_ui)
 set(_dc_kit_broadcast_uses base media audio control library storage connection)
 
-set(_dc_kit_venue venue)
+set(_dc_kit_venue venue venue_web)
 set(_dc_kit_venue_screens venue_ui)
 set(_dc_kit_venue_uses base media audio control library storage connection)
 

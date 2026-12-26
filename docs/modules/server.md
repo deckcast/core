@@ -17,6 +17,7 @@ It uses `dc_base`, `dc_client`, `dc_db` and `dc_net`. OpenSSL makes the random t
 | `deckcast/server/sign_in.hpp` | `SignInMethod`, `TokenSignIn` and `connections_of` |
 | `deckcast/server/password_sign_in.hpp` | `PasswordSignIn` and `TryLimit`: the sign-in of people |
 | `deckcast/server/accounts.hpp` | `AccountStore`, `SessionStore` and `PasswordHash` |
+| `deckcast/server/random.hpp` | `random_hex`: a random text that nobody can guess |
 | `deckcast/server/tokens.hpp` | `TokenStore`, `TokenInfo` and `install_server_schema` |
 | `deckcast/server/live.hpp` | `LiveRoute`, `LiveConnection`, `LiveHub` and `CloseCode`: messages in the two directions |
 | `deckcast/server/pairing.hpp` | `PairingDesk`: the program side of the pairing with a screen |

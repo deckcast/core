@@ -176,7 +176,8 @@ std::vector<GuestTurn> GuestSinging::turns_of(const SingerList& list, SingerId s
     for (const Turn& turn : TurnRule::of(list.settings.kind).turns(list, now_ms)) {
         ++place;
         if (turn.singer->id == singer) {
-            found.push_back({place, std::max<s64>(0, turn.starts_ms - now_ms), turn.song->title, turn.in_time});
+            found.push_back(
+                {turn.song->id, place, std::max<s64>(0, turn.starts_ms - now_ms), turn.song->title, turn.in_time});
         }
     }
     return found;

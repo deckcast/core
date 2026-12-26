@@ -11,6 +11,7 @@
 #include <deckcast/venue/singers.hpp>
 #include <deckcast/venue/venue_store.hpp>
 
+#include <optional>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -70,6 +71,9 @@ struct GuestMessage : Moderated {
 /// Each change records one change of the entity "guests" with the ID of the night. For one thread at a time.
 class GuestStore : public OpenVenueStore<GuestStore> {
 public:
+    /// Finds the phone with a key in a night. Gives no value for a phone that did nothing yet.
+    [[nodiscard]] Result<std::optional<GuestPhone>> find(NightId night, std::string_view key);
+
     /// Finds the phone with a key in a night, and adds it at its first visit.
     [[nodiscard]] Result<GuestPhone> visit(NightId night, std::string_view key);
 

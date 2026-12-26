@@ -43,6 +43,7 @@
 | [modules/broadcast.md](modules/broadcast.md) | The `dc_broadcast` library: the schedule, the clockwheels, the rundown, the as-run log, the alarms, the campaigns, the recordings, the messages, the scripts, the triggers, the broadcast delay, the guests, the emergency alerts, the captions, the advert markers and the reports of a station, which Air, Roll and Backline share |
 | [modules/broadcast_ui.md](modules/broadcast_ui.md) | The `dc_broadcast_ui` library: the rundown, the schedule, the day log and the clockwheels on the screen, which Air and Roll share |
 | [modules/venue.md](modules/venue.md) | The `dc_venue` library: the plan of a night in a venue and its singers, filler music, guest mode and the rules of the guest page, which Floor and Vox share |
+| [modules/venue_web.md](modules/venue_web.md) | The `dc_venue_web` library: the web page on which guests ask for songs, sign up to sing and send messages from a phone |
 | [modules/venue_ui.md](modules/venue_ui.md) | The `dc_venue_ui` library: the screens that Floor and Vox share. The page of the night, filler music and guest mode |
 | [modules/mastering.md](modules/mastering.md) | The `dc_mastering` library: the mastering chain for tracks and albums, with minimum-phase or linear-phase EQ, and the export of an album to a DDP master |
 | [modules/dvd.md](modules/dvd.md) | The `dc_dvd` library: the project of a DVD-Video disc (menus, titles, chapters and playlists), its rules check, its project file, the menu player and the authoring of the VIDEO_TS folder |
