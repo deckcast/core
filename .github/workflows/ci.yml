@@ -92,14 +92,15 @@ jobs:
         include:
           # save_vcpkg: this job saves the vcpkg packages of its triplet. One job for each triplet.
           # DC_WITH_STEMS: dc_stems needs an ONNX Runtime release package. There is none for 32-bit Windows.
-          - { os: windows-2022, preset: windows-msvc-ninja, triplet: x64-windows, msvc_arch: x64, save_vcpkg: true, configure_args: "-DDC_WITH_SQLSERVER=ON -DDC_WITH_FIREBIRD=ON -DDC_WITH_STEMS=ON" }
-          - { os: windows-2022, preset: windows-msvc-x86-ninja, triplet: x86-windows, msvc_arch: amd64_x86, save_vcpkg: true, configure_args: -DDC_WITH_FIREBIRD=ON }
+          # DC_WITH_SERVER: the web server of dc_server. The tsan and windows-clang jobs build dc_server without it.
+          - { os: windows-2022, preset: windows-msvc-ninja, triplet: x64-windows, msvc_arch: x64, save_vcpkg: true, configure_args: "-DDC_WITH_SQLSERVER=ON -DDC_WITH_FIREBIRD=ON -DDC_WITH_STEMS=ON -DDC_WITH_SERVER=ON" }
+          - { os: windows-2022, preset: windows-msvc-x86-ninja, triplet: x86-windows, msvc_arch: amd64_x86, save_vcpkg: true, configure_args: "-DDC_WITH_FIREBIRD=ON -DDC_WITH_SERVER=ON" }
           - { os: windows-2022, preset: windows-clang-ninja, triplet: x64-windows, msvc_arch: x64, save_vcpkg: false, configure_args: -DDC_WITH_STEMS=ON }
-          - { os: ubuntu-24.04, preset: linux-gcc, triplet: x64-linux, save_vcpkg: true, configure_args: -DDC_WITH_STEMS=ON }
-          - { os: ubuntu-24.04, preset: linux-clang, triplet: x64-linux, save_vcpkg: false, configure_args: -DDC_WITH_STEMS=ON }
-          - { os: ubuntu-24.04, preset: asan, triplet: x64-linux, save_vcpkg: false, configure_args: -DDC_WITH_STEMS=ON }
+          - { os: ubuntu-24.04, preset: linux-gcc, triplet: x64-linux, save_vcpkg: true, configure_args: "-DDC_WITH_STEMS=ON -DDC_WITH_SERVER=ON" }
+          - { os: ubuntu-24.04, preset: linux-clang, triplet: x64-linux, save_vcpkg: false, configure_args: "-DDC_WITH_STEMS=ON -DDC_WITH_SERVER=ON" }
+          - { os: ubuntu-24.04, preset: asan, triplet: x64-linux, save_vcpkg: false, configure_args: "-DDC_WITH_STEMS=ON -DDC_WITH_SERVER=ON" }
           - { os: ubuntu-24.04, preset: tsan, triplet: x64-linux, save_vcpkg: false, configure_args: -DDC_WITH_STEMS=ON }
-          - { os: macos-latest, preset: macos-clang, triplet: arm64-osx, save_vcpkg: true, configure_args: -DDC_WITH_STEMS=ON }
+          - { os: macos-latest, preset: macos-clang, triplet: arm64-osx, save_vcpkg: true, configure_args: "-DDC_WITH_STEMS=ON -DDC_WITH_SERVER=ON" }
     # save-build-caches removes the ccache entries of older commits.
     permissions:
       contents: read

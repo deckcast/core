@@ -2,7 +2,7 @@
 
 `dc_net` is layer 3 of core. It sends HTTP requests and gets metadata from web services: MusicBrainz, the Cover Art Archive, Discogs, LRCLIB and AcoustID. It also has a WebSocket client. It uses `dc_base`. libcurl sends the requests and nlohmann/json reads the responses. Both are private dependencies: the public headers do not include their headers.
 
-The build option `DC_WITH_NET` is ON by default. Set it to OFF to build core without `dc_net` and without libcurl. Then `dc_object` and `dc_obs` are not built, because they use `dc_net`.
+The build option `DC_WITH_NET` is ON by default. Set it to OFF to build core without `dc_net` and without libcurl. Then `dc_client`, `dc_server`, `dc_object` and `dc_obs` are not built, because they use `dc_net`.
 
 ## Contents
 

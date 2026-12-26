@@ -5,9 +5,11 @@
 /// @file
 /// A table that connects the values of a program to their keys in a settings file.
 
+#include <deckcast/base/result.hpp>
 #include <deckcast/base/settings.hpp>
 #include <deckcast/base/types.hpp>
 
+#include <algorithm>
 #include <concepts>
 #include <filesystem>
 #include <functional>
@@ -57,13 +59,15 @@ public:
     /// Binds a variable that the overloads below do not limit: bool, std::string or std::filesystem::path.
     template <SettingValue T>
     SettingsMap& bind(std::string key, T& value) {
-        return add(std::move(key), value, [](const T&) { return true; });
+        return add(std::move(key), value, std::same_as<T, bool> ? "true or false" : "a text",
+                   [](const T&) { return true; });
     }
 
     /// Binds a number. A value outside the range gives the default.
     template <SettingNumber T>
     SettingsMap& bind(std::string key, T& value, SettingRange<T> range = {}) {
-        return add(std::move(key), value, [range](const T& v) { return v >= range.low && v <= range.high; });
+        return add(std::move(key), value, need_of(range),
+                   [range](const T& v) { return v >= range.low && v <= range.high; });
     }
 
     /// Binds an enumeration that the file keeps as text. A text that is not in names gives the default. The array of
@@ -90,11 +94,24 @@ public:
             }
         };
         entry.reset = [&value, fallback = value] { value = fallback; };
+        entry.accepts = [table](const Settings& from, const std::string& k) {
+            const std::string text = from.get_string(k, "");
+            return std::ranges::any_of(table, [&text](const SettingName<E>& n) { return n.name == text; });
+        };
+        entry.need = "one of:";
+        for (const auto& n : table) {
+            entry.need += " \"" + std::string(n.name) + "\"";
+        }
         return add(std::move(key), std::move(entry));
     }
 
     /// Reads all variables from settings.
     void load(const Settings& from) const;
+
+    /// Finds the first mistake in settings, for a file that a person writes, for example the settings of a server. A
+    /// key that the map does not have, a value of a different type and a value outside the range give
+    /// ErrorCode::invalid_argument, with the key and the permitted values in the message. A missing key is correct.
+    [[nodiscard]] Result<void> check(const Settings& from) const;
 
     /// Writes all variables into settings. Keys that the map does not have stay as they are.
     void save(Settings& to) const;
@@ -112,11 +129,23 @@ private:
         std::function<void(const Settings&, const std::string&)> load;
         std::function<void(Settings&, const std::string&)> save;
         std::function<void()> reset;
+        std::function<bool(const Settings&, const std::string&)> accepts;  ///< Tells if load reads the value.
+        std::string need;                                                  ///< The permitted values, for a message.
     };
 
-    /// Adds a variable that a test function accepts or refuses after the read.
+    /// Describes the numbers of a range, for a message.
+    template <SettingNumber T>
+    static std::string need_of(const SettingRange<T>& range) {
+        const std::string what = std::integral<T> ? "a whole number" : "a number";
+        if (range.low == std::numeric_limits<T>::lowest() && range.high == std::numeric_limits<T>::max()) {
+            return what;
+        }
+        return what + " from " + std::to_string(range.low) + " to " + std::to_string(range.high);
+    }
+
+    /// Adds a variable that a test function accepts or refuses after the read. need gives the permitted values.
     template <class T, class Accept>
-    SettingsMap& add(std::string key, T& value, Accept accept) {
+    SettingsMap& add(std::string key, T& value, std::string need, Accept accept) {
         Entry entry;
         entry.load = [&value, accept, fallback = value](const Settings& from, const std::string& k) {
             T read = fallback;
@@ -124,6 +153,11 @@ private:
         };
         entry.save = [&value](Settings& to, const std::string& k) { put(to, k, value); };
         entry.reset = [&value, fallback = value] { value = fallback; };
+        entry.accepts = [accept](const Settings& from, const std::string& k) {
+            T read{};
+            return get(from, k, read) && accept(read);
+        };
+        entry.need = std::move(need);
         return add(std::move(key), std::move(entry));
     }
 
