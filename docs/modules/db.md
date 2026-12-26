@@ -18,7 +18,7 @@ Windows 9x builds have SQLite only.
 
 | Header | Contents |
 | --- | --- |
-| `deckcast/db/connection.hpp` | `Value`, `Blob`, `Backend`, `Config`, `Connection`, `Statement`, `Rows`, `Transaction`, `Batch` and `run_one()` |
+| `deckcast/db/connection.hpp` | `Value`, `Blob`, `Backend`, `Config`, `Connection`, `Statement`, `Rows`, `Transaction`, `Batch`, `run_one()` and `lock_row()` |
 | `deckcast/db/migrate.hpp` | `Migration`, `migrate` and `schema_version` |
 | `deckcast/db/pool.hpp` | `ConnectionPool` and its `Lease` |
 | `deckcast/db/profile.hpp` | `Profile`, `find_profile`, `open_profile` and the connection strings |
@@ -93,6 +93,8 @@ insert.value()->reset();
 `Transaction::begin(connection)` starts a transaction. `commit()` commits it. When the `Transaction` is destroyed before `commit()`, it rolls back. Thus an early return or an error does not leave a transaction open.
 
 `Batch::begin(connection)` starts a transaction only when the connection has none. `commit()` commits only the transaction that the `Batch` started. Thus a function that writes many rows is one transaction, and it also runs inside a transaction of the caller. `run_one(connection, sql, values, message)` runs a statement that must change one row, and gives `not_found` with the message when it changes none.
+
+`lock_row(connection, table, id, message)` locks one row until the end of the transaction. Call it first in a transaction that reads and then writes, for example "add a request when the guest has none". Two programs that lock the same row do this one after the other, and the second one reads the changes of the first one. The table needs the key column `id`. SQLite needs no lock, because its transaction already has the write lock.
 
 A SQLite transaction is `BEGIN IMMEDIATE`: it takes the write lock at the start. Thus two writers do not both fail later when each tries to get the write lock.
 

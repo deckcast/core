@@ -6,8 +6,10 @@ dc_add_library(library
     src/acoustid_mirror.cpp
     src/guest_drive.cpp
     src/library.cpp
+    src/request_schema.cpp
     src/schema_sqlite.cpp
     src/schema_servers.cpp
+    src/song_requests.cpp
     src/track_match.cpp
   DEPS
     deckcast::base
@@ -22,6 +24,7 @@ dc_add_library(library
     tests/library_test.cpp
     tests/playlist_test.cpp
     tests/search_test.cpp
+    tests/song_requests_test.cpp
     tests/track_match_test.cpp
   TEST_DEPS
     deckcast::formats
@@ -29,6 +32,7 @@ dc_add_library(library
   TEST_LOCK database_servers
   BENCHMARKS
     bench/library_bench.cpp
+    bench/song_requests_bench.cpp
   BENCH_DEPS
     deckcast::formats
     deckcast::tags)

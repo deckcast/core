@@ -255,4 +255,12 @@ private:
 [[nodiscard]] Result<void> run_one(Connection& connection, std::string_view sql, std::initializer_list<Value> values,
                                    const char* not_found);
 
+/// Locks a row until the end of the transaction. A different program that locks the same row waits, and then reads the
+/// changes of this one. Call it first in a transaction that reads rows and then writes them. When the row does not
+/// exist, gives ErrorCode::not_found with the message.
+/// @param table      The name of the table, a constant of the program. Its key is the column "id".
+/// @param id         The ID of the row.
+/// @param not_found  The message of the error.
+[[nodiscard]] Result<void> lock_row(Connection& connection, std::string_view table, s64 id, const char* not_found);
+
 }  // namespace dc::db

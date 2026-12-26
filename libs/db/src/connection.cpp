@@ -223,4 +223,14 @@ Result<void> run_one(Connection& connection, std::string_view sql, std::initiali
     return {};
 }
 
+/// Reads the row with the lock of the dialect. An UPDATE that keeps the value also locks the row, but Firebird then
+/// refuses the program that waited.
+Result<void> lock_row(Connection& connection, std::string_view table, s64 id, const char* not_found) {
+    auto rows = connection.query(detail::dialect_of(connection.backend()).lock_row_sql(table), {id});
+    if (!rows) {
+        return rows.error();
+    }
+    return rows.value().rows.empty() ? Result<void>(Error{ErrorCode::not_found, not_found}) : Result<void>{};
+}
+
 }  // namespace dc::db

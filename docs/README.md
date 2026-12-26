@@ -38,7 +38,7 @@
 | [modules/dsp.md](modules/dsp.md) | The `dc_dsp` library: gain, fades, crossfader, filters, equaliser, linear-phase FIR filters, meters, loudness, FFT, dynamics and dither |
 | [modules/fx.md](modules/fx.md) | The `dc_fx` library: DJ effects (filter, echo, reverb, flanger, phaser, gate, bitcrusher and beat roll) with tempo sync, and the effect unit |
 | [modules/formats.md](modules/formats.md) | The `dc_formats` library: WAV, AIFF, CUE sheets and M3U8 playlists |
-| [modules/library.md](modules/library.md) | The `dc_library` library: tracks, playlists, crates, cue points, beat grids, history and search |
+| [modules/library.md](modules/library.md) | The `dc_library` library: tracks, playlists, crates, cue points, beat grids, history, search and song requests |
 | [modules/exchange.md](modules/exchange.md) | The `dc_exchange` library: import and export of playlist files, rekordbox XML, Serato, SAM Broadcaster, Karma, Mp3tag and EAC |
 | [modules/broadcast.md](modules/broadcast.md) | The `dc_broadcast` library: the schedule, the clockwheels, the rundown, the as-run log, the alarms, the campaigns, the recordings, the messages, the scripts, the triggers, the broadcast delay, the guests, the emergency alerts, the captions, the advert markers and the reports of a station, which Air, Roll and Backline share |
 | [modules/broadcast_ui.md](modules/broadcast_ui.md) | The `dc_broadcast_ui` library: the rundown, the schedule, the day log and the clockwheels on the screen, which Air and Roll share |

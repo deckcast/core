@@ -12,9 +12,11 @@
 #include <gtest/gtest.h>
 
 #include <algorithm>
+#include <atomic>
 #include <filesystem>
 #include <memory>
 #include <string>
+#include <thread>
 
 namespace dc::db::test {
 
@@ -42,6 +44,24 @@ inline std::unique_ptr<Connection> open_memory() {
     auto c = Connection::open(Config{});
     EXPECT_TRUE(c.ok()) << (c.ok() ? "" : c.error().message);
     return c.ok() ? std::move(c).value() : nullptr;
+}
+
+/// Runs a function on two threads at the same time, one time with each argument, and gives how many of them gave true.
+template <class Store, class Function>
+int count_winners(Store& first, Store& second, Function&& function) {
+    std::atomic<int> waiting{2};
+    const auto run = [&](Store& store, bool& won) {
+        for (--waiting; waiting > 0;) {
+            std::this_thread::yield();
+        }
+        won = function(store);
+    };
+    bool first_won = false;
+    bool second_won = false;
+    std::thread other([&] { run(second, second_won); });
+    run(first, first_won);
+    other.join();
+    return int{first_won} + int{second_won};
 }
 
 }  // namespace dc::db::test

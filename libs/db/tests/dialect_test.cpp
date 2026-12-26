@@ -46,6 +46,16 @@ TEST(Dialect, LimitsRowsWithLimitOrFetch) {
     EXPECT_EQ(dialect_of(Backend::firebird).limit_clause(), " OFFSET 0 ROWS FETCH NEXT ? ROWS ONLY");
 }
 
+/// Dialect: locks a row in the way of the back end.
+TEST(Dialect, LocksARow) {
+    EXPECT_EQ(dialect_of(Backend::sqlite).lock_row_sql("night"), "SELECT id FROM night WHERE id = ?");
+    EXPECT_EQ(dialect_of(Backend::mysql).lock_row_sql("night"), "SELECT id FROM night WHERE id = ? FOR UPDATE");
+    EXPECT_EQ(dialect_of(Backend::postgresql).lock_row_sql("night"), "SELECT id FROM night WHERE id = ? FOR UPDATE");
+    EXPECT_EQ(dialect_of(Backend::sqlserver).lock_row_sql("night"),
+              "SELECT id FROM night WITH (UPDLOCK, ROWLOCK) WHERE id = ?");
+    EXPECT_EQ(dialect_of(Backend::firebird).lock_row_sql("night"), "SELECT id FROM night WHERE id = ? WITH LOCK");
+}
+
 /// Dialect: makes a table only when it is missing.
 TEST(Dialect, MakesATableOnlyWhenItIsMissing) {
     EXPECT_EQ(dialect_of(Backend::sqlite).create_table_if_missing("dc_schema_version", "version INTEGER NOT NULL"),

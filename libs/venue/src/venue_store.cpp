@@ -50,10 +50,9 @@ Result<s64> VenueStore::insert_row(NightId night, std::string_view sql, std::ini
     return id;
 }
 
-/// An UPDATE that keeps the value locks the row on all back ends. SELECT ... FOR UPDATE is not in SQLite or SQL Server.
+/// The lock is on the row of the night, because each table of the module belongs to a night.
 Result<void> VenueStore::lock_night(NightId night) {
-    return db::run_one(*db_, "UPDATE venue_night SET starts_ms = starts_ms WHERE id = ?", {night},
-                       "The night does not exist.");
+    return db::lock_row(*db_, "venue_night", night, "The night does not exist.");
 }
 
 /// The transaction of the caller already gives one state.
