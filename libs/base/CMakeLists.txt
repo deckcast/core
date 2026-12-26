@@ -54,6 +54,7 @@ dc_add_library(base
     src/text_format.cpp
     src/thread_pool.cpp
     src/time_zone.cpp
+    src/word_filter.cpp
   DEPS
     Threads::Threads
   PRIVATE_DEPS
@@ -90,6 +91,7 @@ dc_add_library(base
     tests/thread_pool_test.cpp
     tests/time_zone_test.cpp
     tests/types_test.cpp
+    tests/word_filter_test.cpp
   BENCHMARKS
     bench/crypto_bench.cpp
     bench/drives_bench.cpp

@@ -7,6 +7,7 @@
 /// they go on air. These parts have no database and no clock.
 
 #include <deckcast/base/types.hpp>
+#include <deckcast/base/word_filter.hpp>
 #include <deckcast/broadcast/clockwheel.hpp>
 
 #include <optional>
@@ -90,7 +91,7 @@ public:
 
 private:
     ModerationRules rules_;
-    std::vector<std::string> words_;  ///< The blocked words in the form of the compare.
+    text::WordFilter words_;  ///< The blocked words.
 };
 
 /// Tells if a person can change the state of a message. A message that was on air stays used, and no message goes back
