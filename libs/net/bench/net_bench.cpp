@@ -12,6 +12,8 @@
 #include <string>
 #include <vector>
 
+#include "service_records.hpp"
+
 using dc::s32;
 using dc::s64;
 
@@ -110,5 +112,23 @@ void BM_ParseAcoustIdLookup(benchmark::State& state) {
     }
 }
 BENCHMARK(BM_ParseAcoustIdLookup);
+
+/// Answers the search of a screen: reads the query, finds the records and writes the reply. A program does it for each
+/// query of its type, and reads the queries of all the printers and phones on the network.
+void BM_AnswerSearch(benchmark::State& state) {
+    using namespace dc::net::detail;  // NOLINT(google-build-using-namespace): the names are only for this test.
+    const ServiceRecords records({"Vox on BAR-PC",
+                                  "_deckcast._tcp",
+                                  "deckcast-3f2a",
+                                  8650,
+                                  {{"product", "vox"}, {"key", std::string(64, 'a')}},
+                                  ""});
+    const auto query = write_dns(ServiceCollector("_deckcast._tcp").query()).value();
+    for (auto _ : state) {
+        const auto reply = records.answer(read_dns(query).value(), 0xC0A80114, true);
+        benchmark::DoNotOptimize(write_dns(*reply));
+    }
+}
+BENCHMARK(BM_AnswerSearch);
 
 }  // namespace

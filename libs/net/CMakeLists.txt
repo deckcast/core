@@ -1,5 +1,6 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
-# dc_net: HTTP with libcurl, rate limits and retries, a WebSocket client (RFC 6455), and metadata lookups:
+# dc_net: HTTP with libcurl, rate limits and retries, a WebSocket client (RFC 6455), the search
+# for programs on the local network (multicast DNS), and metadata lookups:
 # MusicBrainz, the Cover Art Archive, Discogs, LRCLIB and AcoustID.
 
 # The application key of AcoustID comes from the environment variable DECKCAST_ACOUSTID_API_KEY when
@@ -34,12 +35,16 @@ dc_add_library(net
     ${_dc_acoustid_key_cpp}
     src/acoustid.cpp
     src/curl_client.cpp
+    src/datagram_socket.cpp
     src/discogs.cpp
+    src/dns_message.cpp
     src/http.cpp
+    src/local_service.cpp
     src/lyrics.cpp
     src/metadata.cpp
     src/musicbrainz.cpp
     src/service.cpp
+    src/service_records.cpp
     src/socket.cpp
     ${_dc_net_tls}
     src/websocket.cpp
@@ -54,7 +59,9 @@ dc_add_library(net
     tests/acoustid_test.cpp
     tests/curl_client_test.cpp
     tests/discogs_test.cpp
+    tests/dns_message_test.cpp
     tests/http_test.cpp
+    tests/local_service_test.cpp
     tests/lyrics_test.cpp
     tests/metadata_test.cpp
     tests/musicbrainz_test.cpp
@@ -66,9 +73,11 @@ unset(_dc_net_tls)
 unset(_dc_net_tls_deps)
 
 if(WIN32)
-  target_link_libraries(dc_net PRIVATE ws2_32)
+  target_link_libraries(dc_net PRIVATE ws2_32 iphlpapi)
 endif()
-# The WebSocket tests use the private frames and sockets for the server side.
-if(TARGET dc_net_tests)
-  target_include_directories(dc_net_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/src)
-endif()
+# The tests and the benchmarks use the private frames, sockets and DNS messages.
+foreach(target dc_net_tests dc_net_bench)
+  if(TARGET ${target})
+    target_include_directories(${target} PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/src)
+  endif()
+endforeach()

@@ -9,8 +9,6 @@
 
 #include "secrets.hpp"
 
-#include <deckcast/server/random.hpp>
-
 namespace dc::server {
 
 namespace {
@@ -103,7 +101,7 @@ TokenStore::TokenStore(std::string service) : service_(std::move(service)), pref
 /// Makes 32 random bytes and keeps the hash.
 Result<std::string> TokenStore::create(db::Connection& connection, std::string_view name, std::string_view role,
                                        s64 subject) const {
-    auto random = random_hex(32);
+    auto random = detail::random_hex(32);
     if (!random) {
         return random;
     }

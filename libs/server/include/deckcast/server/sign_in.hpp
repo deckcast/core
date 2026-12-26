@@ -40,7 +40,7 @@ using UseConnection = std::function<Result<void>(const std::function<Result<void
 /// Lends the connections of a pool. The pool must live longer than the function.
 [[nodiscard]] UseConnection connections_of(db::ConnectionPool& pool);
 
-/// Reads the header "Authorization: Bearer <token>".
+/// Reads the header "Authorization: Bearer <token>". A text that is not a token of the service is for the next method.
 class TokenSignIn final : public SignInMethod {
 public:
     /// Keeps the tokens and the source of the connections.

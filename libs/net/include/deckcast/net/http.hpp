@@ -98,11 +98,14 @@ struct CurlClientOptions {
     /// The fingerprint of the key of the server, as in TlsOptions::pinned_key. When it has a value, an encrypted
     /// connection accepts only this server.
     std::string pinned_key{};
+    /// Uses the proxy settings of the environment. A server on the local network needs false, because a proxy cannot
+    /// reach it.
+    bool use_proxy{true};
 };
 
 /// Makes an HTTP client that uses libcurl. One client sends one request at a time; requests from
-/// several threads wait for each other. libcurl uses the proxy settings of the environment
-/// (http_proxy, https_proxy, no_proxy).
+/// several threads wait for each other. The proxy settings of the environment are http_proxy, https_proxy
+/// and no_proxy.
 [[nodiscard]] std::unique_ptr<HttpClient> make_curl_client(const CurlClientOptions& options);
 
 /// Encodes text for a URL query or path: letters, digits and "-._~" stay, other bytes become %XX.

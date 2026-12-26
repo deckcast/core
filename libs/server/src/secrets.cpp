@@ -2,26 +2,9 @@
 // Copyright (C) 2026 The DeckCast authors
 #include "secrets.hpp"
 
-#include <deckcast/base/crypto.hpp>
-#include <deckcast/server/random.hpp>
-
-#include <openssl/rand.h>
-
 #include <chrono>
-#include <vector>
 
-namespace dc::server {
-
-/// Uses the random source of OpenSSL.
-Result<std::string> random_hex(usize bytes) {
-    std::vector<u8> random(bytes);
-    if (RAND_bytes(random.data(), static_cast<int>(random.size())) != 1) {
-        return fail(ErrorCode::internal, "The random source of OpenSSL failed.");
-    }
-    return to_hex(random);
-}
-
-namespace detail {
+namespace dc::server::detail {
 
 /// Reads the clock of the system.
 s64 now_ms() noexcept {
@@ -44,6 +27,4 @@ std::string_view bearer(std::string_view header) noexcept {
     return header.substr(scheme.size());
 }
 
-}  // namespace detail
-
-}  // namespace dc::server
+}  // namespace dc::server::detail

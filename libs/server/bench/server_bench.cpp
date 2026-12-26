@@ -5,6 +5,7 @@
 #include <deckcast/net/http.hpp>
 #include <deckcast/server/accounts.hpp>
 #include <deckcast/server/local_server.hpp>
+#include <deckcast/server/screen_desk.hpp>
 
 #include <benchmark/benchmark.h>
 
@@ -20,6 +21,24 @@
 
 namespace dc::server {
 namespace {
+
+/// Drops the messages.
+class Nowhere final : public LiveConnection {
+public:
+    /// Makes a connection of a caller with an ID.
+    explicit Nowhere(s64 id = 0) { caller_.id = id; }
+    /// Counts the bytes.
+    void send(std::string_view message) override { bytes += message.size(); }
+    /// Has nothing to close.
+    void close(CloseCode /*code*/, std::string_view /*why*/) override {}
+    /// Gives the caller.
+    const Caller& caller() const noexcept override { return caller_; }
+
+    usize bytes{0};  ///< The number of bytes.
+
+private:
+    Caller caller_;
+};
 
 /// Makes 40 routes with the forms of the API of Keep.
 std::vector<Route> many_routes() {
@@ -200,23 +219,25 @@ void BM_LiveToAll(benchmark::State& state) {
 }
 BENCHMARK(BM_LiveToAll)->Arg(1)->Arg(100)->UseRealTime()->Unit(benchmark::kMicrosecond);
 
+/// Gives a layout to 100 screens: writes the message one time and sends it on the thread of the program.
+void BM_ScreenDesk(benchmark::State& state) {
+    test::TestTokens tokens;
+    ScreenDesk desk({"Vox", "vox", "key"}, connections_of(*tokens.pool));
+    Api api;
+    desk.add_to(api);
+    const LiveRoute& route = api.live.back();
+    for (int i = 0; i < 100; ++i) {
+        route.on_open(std::make_shared<Nowhere>(i + 1));
+    }
+    const client::ScreenLayout layout{0, {{{}, client::TextContent{"Next: Ana", "Song"}}}};
+    for (auto _ : state) {
+        benchmark::DoNotOptimize(desk.show_all(layout));
+    }
+}
+BENCHMARK(BM_ScreenDesk)->Unit(benchmark::kMicrosecond);
+
 /// Gives one message to the send functions of 100 connections, as the program does on its own thread.
 void BM_LiveHub(benchmark::State& state) {
-    /// Drops the messages.
-    class Nowhere final : public LiveConnection {
-    public:
-        /// Counts the bytes.
-        void send(std::string_view message) override { bytes += message.size(); }
-        /// Has nothing to close.
-        void close(CloseCode /*code*/, std::string_view /*why*/) override {}
-        /// Gives an empty caller.
-        const Caller& caller() const noexcept override { return caller_; }
-
-        usize bytes{0};  ///< The number of bytes.
-
-    private:
-        Caller caller_;
-    };
     LiveHub hub;
     for (int i = 0; i < 100; ++i) {
         hub.add(std::make_shared<Nowhere>());

@@ -21,6 +21,7 @@ dc_add_library(server
     src/password_sign_in.cpp
     src/roles.cpp
     src/router.cpp
+    src/screen_desk.cpp
     src/secrets.cpp
     src/server.cpp
     src/settings.cpp
@@ -45,6 +46,7 @@ dc_add_library(server
     tests/password_sign_in_test.cpp
     tests/roles_test.cpp
     tests/router_test.cpp
+    tests/screen_desk_test.cpp
     tests/server_test.cpp
     tests/settings_test.cpp
     tests/tokens_test.cpp

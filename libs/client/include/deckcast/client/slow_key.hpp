@@ -3,12 +3,13 @@
 #pragma once
 
 /// @file
-/// A key that is slow to make from a short secret, for example a password or a pairing code.
+/// Secrets: a key that is slow to make from a short secret, for example a password or a pairing code, and random texts.
 
 #include <deckcast/base/result.hpp>
 #include <deckcast/base/types.hpp>
 
 #include <array>
+#include <string>
 #include <string_view>
 
 namespace dc::client {
@@ -27,5 +28,8 @@ struct SlowKeyCost {
 
 /// Compares two secret texts in a time that does not depend on their contents.
 [[nodiscard]] bool same_secret(std::string_view a, std::string_view b) noexcept;
+
+/// Gives random bytes as hexadecimal digits, for example for a token.
+[[nodiscard]] Result<std::string> random_hex(usize bytes);
 
 }  // namespace dc::client

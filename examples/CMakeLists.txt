@@ -7,6 +7,12 @@ if(TARGET dc_media AND TARGET dc_audio)
   dc_set_warnings(dc_play)
 endif()
 
+if(TARGET dc_server)
+  add_executable(dc_screen_desk screen_desk/main.cpp)
+  target_link_libraries(dc_screen_desk PRIVATE deckcast::server)
+  dc_set_warnings(dc_screen_desk)
+endif()
+
 if(TARGET dc_ui)
   add_executable(dc_ui_gallery ui_gallery/main.cpp ${PROJECT_SOURCE_DIR}/libs/ui/tests/gallery.cpp)
   target_link_libraries(dc_ui_gallery PRIVATE deckcast::ui)

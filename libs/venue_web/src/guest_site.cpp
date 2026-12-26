@@ -3,7 +3,7 @@
 #include <deckcast/venue_web/guest_site.hpp>
 
 #include <deckcast/base/text.hpp>
-#include <deckcast/server/random.hpp>
+#include <deckcast/client/slow_key.hpp>
 
 #include <nlohmann/json.hpp>
 
@@ -335,7 +335,7 @@ HttpReply GuestSite::state(const HttpRequest& request) {
     std::string key = key_of(request);
     net::Fields headers;
     if (key.empty()) {
-        auto made = server::random_hex(key_bytes);
+        auto made = client::random_hex(key_bytes);
         if (!made) {
             return HttpReply::error(made.error());
         }

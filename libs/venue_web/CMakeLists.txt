@@ -22,6 +22,7 @@ dc_add_library(venue_web
     ${_dc_page_sources}
   DEPS
     deckcast::base
+    deckcast::client
     deckcast::library
     deckcast::server
     deckcast::venue
