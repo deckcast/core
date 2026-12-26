@@ -1,7 +1,10 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 The DeckCast authors
+#include <deckcast/client/live_link.hpp>
 #include <deckcast/client/server_link.hpp>
 #include <deckcast/net/http.hpp>
+#include <deckcast/server/certificate.hpp>
+#include <deckcast/server/pairing.hpp>
 #include <deckcast/server/server.hpp>
 
 #include <gtest/gtest.h>
@@ -10,13 +13,19 @@
 #include <openssl/pem.h>
 #include <openssl/x509v3.h>
 
+#include <atomic>
+#include <chrono>
+#include <cstdlib>
 #include <filesystem>
 #include <fstream>
+#include <functional>
+#include <future>
 #include <memory>
 #include <string>
+#include <thread>
 #include <utility>
 
-#include "sample_api.hpp"
+#include "live_api.hpp"
 
 namespace dc::server {
 namespace {
@@ -111,7 +120,8 @@ protected:
         if (!has_web_server()) {
             GTEST_SKIP() << "This build has no web server.";
         }
-        Api api = test::sample_api(tokens_);
+        Api api = test::live_api(tokens_, hub_, events_);
+        api.live.push_back(desk_.route());
         api.router.add({"GET", "/api/v1/file", "read", file_handler_});
         auto made = make_web_server(std::move(api), std::move(options));
         if (!made && made.error().code == ErrorCode::unsupported) {
@@ -132,6 +142,11 @@ protected:
     }
 
     test::TestTokens tokens_;  ///< The tokens.
+    LiveHub hub_;              ///< The open live connections.
+    test::Lines events_;       ///< What the live route saw.
+    /// The pairing. It gives each screen the token of the reader. The test sets the key.
+    PairingDesk desk_{"Floor", "",
+                      [this](const std::string&, const std::string&) -> Result<std::string> { return tokens_.reader; }};
     /// The handler of /api/v1/file.
     Handler file_handler_{[](const Caller&, const HttpRequest&) { return HttpReply::empty(); }};
     std::unique_ptr<HttpServer> server_;  ///< The server.
@@ -219,6 +234,117 @@ TEST_F(WebServer, Bodies) {
     // The framework can close the connection before the client sent all the data.
     const auto large = send("POST", url("/api/v1/items"), tokens_.admin, std::string(usize{5} << 20U, 'x'));
     EXPECT_TRUE(!large.ok() || large.value().status == 413);
+}
+
+/// Waits up to 10 seconds for a condition.
+bool wait_until(const std::function<bool()>& condition) {
+    const auto end = std::chrono::steady_clock::now() + std::chrono::seconds(10);
+    while (!condition()) {
+        if (std::chrono::steady_clock::now() > end) {
+            return false;
+        }
+        std::this_thread::sleep_for(std::chrono::milliseconds(5));
+    }
+    return true;
+}
+
+/// Makes the settings of a live link with short waits.
+client::LiveSettings live_settings(std::string url, std::string token) {
+    client::LiveSettings settings;
+    settings.url = std::move(url);
+    settings.token = std::move(token);
+    settings.waits = {std::chrono::milliseconds(20), std::chrono::milliseconds(100)};
+    return settings;
+}
+
+/// A screen gets messages, follows the clock, and comes back by itself after the server was away.
+TEST_F(WebServer, Live) {
+    start({});
+    if (!server_) {
+        return;
+    }
+    test::Lines received;
+    client::LiveLink link(live_settings(url(""), tokens_.reader),
+                          {[&received](std::string_view message) { received.add(std::string(message)); }, {}});
+    link.start();
+    ASSERT_TRUE(wait_until([&] { return link.state() == client::LinkState::online; })) << link.message();
+    EXPECT_TRUE(link.send("hello"));
+    EXPECT_EQ(received.wait(1), std::vector<std::string>{"echo hello"});
+    EXPECT_EQ(hub_.send("to all"), 1U);
+    EXPECT_EQ(received.wait(2).back(), "to all");
+    EXPECT_LT(std::abs(link.clock().now() - live_time_ns()), 20'000'000);
+
+    server_->stop();
+    EXPECT_TRUE(wait_until([&] { return link.state() == client::LinkState::offline; }));
+    EXPECT_FALSE(link.send("lost"));
+    ASSERT_TRUE(server_->start().ok());
+    ASSERT_TRUE(wait_until([&] { return link.state() == client::LinkState::online; })) << link.message();
+    EXPECT_EQ(hub_.send("again"), 1U);
+    EXPECT_EQ(received.wait(3).back(), "again");
+
+    client::LiveLink refused(live_settings(url(""), "test_wrong"), {});
+    refused.start();
+    EXPECT_TRUE(wait_until([&] { return refused.message().find("4401") != std::string::npos; })) << refused.message();
+}
+
+/// A screen pairs with the code and connects with its token. A false certificate gets nothing.
+TEST_F(WebServer, Pairing) {
+    const std::filesystem::path folder = std::filesystem::temp_directory_path() / "dc_web_server_pairing";
+    std::filesystem::remove_all(folder);
+    ServerOptions options;
+    ASSERT_TRUE(use_own_certificate(options.settings, folder, "Floor").ok());
+    const std::string key = key_fingerprint(options.settings.tls_cert).value();
+    desk_.set_server_key(key);
+    start(std::move(options));
+    std::filesystem::remove_all(folder);
+    if (!server_) {
+        return;
+    }
+    test::Lines codes;
+    client::PairingCode code([&codes](const std::string& c) { codes.add(c); });
+    std::atomic<bool> stop{false};
+    auto screen = std::async(std::launch::async, [&] {
+        return client::pair_with_server(url("", "https"), "device 1", "New screen", code, stop);
+    });
+    // When a check fails, the screen must stop before its future waits for it.
+    const std::shared_ptr<void> stop_at_end(nullptr, [&stop](void*) { stop = true; });
+    ASSERT_TRUE(wait_until([&] { return desk_.waiting().size() == 1; }));
+    EXPECT_EQ(desk_.waiting()[0].device, "device 1");
+    EXPECT_FALSE(desk_.pair("AAAA-AAAA", "Bar").ok());
+    const auto paired = desk_.pair(codes.wait(1).at(0), "Bar");
+    ASSERT_TRUE(paired.ok()) << paired.error().message;
+    const auto known = screen.get();
+    ASSERT_TRUE(known.ok()) << known.error().message;
+    EXPECT_EQ(known.value().name, "Bar");
+    EXPECT_EQ(known.value().server_key, key);
+
+    // The screen connects with what it remembers. The same key works for the downloads.
+    auto settings = live_settings(known.value().url, known.value().token);
+    settings.server_key = known.value().server_key;
+    client::LiveLink link(settings, {});
+    link.start();
+    EXPECT_TRUE(wait_until([&] { return link.state() == client::LinkState::online; })) << link.message();
+    net::CurlClientOptions pinned;
+    pinned.pinned_key = key;
+    const net::HttpRequest status{"GET", url("/api/v1/status", "https"), {}, {}, std::chrono::seconds(10)};
+    const auto answer = net::make_curl_client(pinned)->send(status);
+    ASSERT_TRUE(answer.ok()) << answer.error().message;
+    EXPECT_EQ(answer.value().status, 200);
+
+    // A server with a different key is refused, before the token goes out.
+    settings.server_key[0] = settings.server_key[0] == 'a' ? 'b' : 'a';
+    client::LiveLink wrong(settings, {});
+    wrong.start();
+    EXPECT_TRUE(wait_until([&] { return wrong.message().find("does not have the key") != std::string::npos; }))
+        << wrong.message();
+    pinned.pinned_key = settings.server_key;
+    EXPECT_FALSE(net::make_curl_client(pinned)->send(status).ok());
+    // With no pinned key, the certificate needs a trusted issuer.
+    settings.server_key.clear();
+    client::LiveLink unknown(settings, {});
+    unknown.start();
+    EXPECT_TRUE(wait_until([&] { return unknown.message().find("certificate") != std::string::npos; }))
+        << unknown.message();
 }
 
 /// With a certificate, the server accepts only encrypted connections, and the client checks the certificate.

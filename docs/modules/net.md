@@ -40,7 +40,20 @@ These functions are not for the audio thread, because they wait for the network.
 
 ## WebSocket client
 
-`connect_websocket()` is a WebSocket client (RFC 6455) for text messages over TCP. It does the opening handshake, checks `Sec-WebSocket-Accept`, and checks the subprotocol when it asked for one. It masks each frame that it sends. It answers pings, joins messages that come in parts, and gives the close code of the server. It refuses frames over 16 MiB. It does not support TLS (`wss://`). Use it only on a trusted network or through a tunnel.
+`connect_websocket()` is a WebSocket client (RFC 6455) for text messages over TCP or TLS. It does the opening handshake, checks `Sec-WebSocket-Accept`, and checks the subprotocol when it asked for one. It masks each frame that it sends. It answers pings, joins messages that come in parts, and gives the close code of the server. It refuses frames over 16 MiB. A connection with no TLS is only for a trusted network.
+
+`TlsOptions` selects how the client tests the server:
+
+| Option | The client accepts |
+| --- | --- |
+| None | A certificate from a trusted issuer, for the name of the server |
+| `ca_bundle` | The same, with the issuers of this file |
+| `pinned_key` | Only a server with this key. The fingerprint is the SHA-256 hash of the public key |
+| `any_server` | Each server. Only the pairing uses it, because the pairing tests `server_key()` with the code |
+
+TLS needs OpenSSL. `has_tls()` tells if the build has it. Without it, a connection with TLS gives `unsupported`.
+
+`CurlClientOptions::pinned_key` is the same rule for HTTP requests. A libcurl that cannot do it gives `unsupported` for each request.
 
 `WebSocket` is an interface, so that a test can give a client that plays a script. `dc_obs` uses it to control OBS.
 

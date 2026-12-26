@@ -1,11 +1,17 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 The DeckCast authors
+#include <deckcast/client/live_link.hpp>
+#include <deckcast/client/pairing.hpp>
 #include <deckcast/net/http.hpp>
 #include <deckcast/server/local_server.hpp>
 
 #include <benchmark/benchmark.h>
 
+#include <atomic>
+#include <chrono>
+#include <memory>
 #include <string>
+#include <thread>
 #include <utility>
 #include <vector>
 
@@ -95,23 +101,41 @@ void BM_LocalRequest(benchmark::State& state) {
 }
 BENCHMARK(BM_LocalRequest)->UseRealTime();
 
+/// The one web server of the benchmarks. The framework can run only one time in a process.
+struct Web {
+    test::TestTokens tokens;             ///< The tokens.
+    LiveHub hub;                         ///< The open live connections.
+    std::unique_ptr<HttpServer> server;  ///< The server.
+
+    /// Starts the server with a live route that does nothing with the messages.
+    Web() {
+        Api api = test::sample_api(tokens);
+        LiveRoute route;
+        route.path = "/api/v1/live";
+        route.on_open = [this](const LivePtr& c) { hub.add(c); };
+        route.on_close = [this](const LivePtr& c) { hub.remove(c); };
+        api.live.push_back(std::move(route));
+        server = make_web_server(std::move(api), {}).value();
+        (void)server->start();
+    }
+};
+
+/// Gives the web server. The first call starts it.
+Web& web() {
+    static Web only;
+    return only;
+}
+
 /// Sends a request with a token through the network of this computer, on one connection.
 void BM_WebRequest(benchmark::State& state) {
     if (!has_web_server()) {
         state.SkipWithMessage("This build has no web server.");
         return;
     }
-    // The framework can run only one time, and Google Benchmark calls this function more than once.
-    static test::TestTokens tokens;
-    static const auto server = [] {
-        auto made = make_web_server(test::sample_api(tokens), {}).value();
-        (void)made->start();
-        return made;
-    }();
     const auto client = net::make_curl_client({});
     net::HttpRequest request;
-    request.url = "http://127.0.0.1:" + std::to_string(server->port()) + "/api/v1/items/3";
-    request.headers = {{"Authorization", "Bearer " + tokens.reader}};
+    request.url = "http://127.0.0.1:" + std::to_string(web().server->port()) + "/api/v1/items/3";
+    request.headers = {{"Authorization", "Bearer " + web().tokens.reader}};
     for (auto _ : state) {
         const auto response = client->send(request);
         if (!response || response.value().status != 200) {
@@ -121,6 +145,77 @@ void BM_WebRequest(benchmark::State& state) {
     }
 }
 BENCHMARK(BM_WebRequest)->UseRealTime();
+
+/// Sends one message to all the screens through the network of this computer. The time ends when the last screen has
+/// it.
+void BM_LiveToAll(benchmark::State& state) {
+    if (!has_web_server()) {
+        state.SkipWithMessage("This build has no web server.");
+        return;
+    }
+    const auto count = static_cast<usize>(state.range(0));
+    std::atomic<usize> received{0};
+    std::vector<std::unique_ptr<client::LiveLink>> screens;
+    for (usize i = 0; i < count; ++i) {
+        client::LiveSettings settings;
+        settings.url = "http://127.0.0.1:" + std::to_string(web().server->port());
+        settings.token = web().tokens.reader;
+        screens.push_back(std::make_unique<client::LiveLink>(
+            settings, client::LiveEvents{[&received](std::string_view) { ++received; }, {}}));
+        screens.back()->start();
+    }
+    while (web().hub.callers().size() < count) {
+        std::this_thread::sleep_for(std::chrono::milliseconds(1));
+    }
+    const std::string message(300, 'x');  // The size of a screen layout with a few zones.
+    for (auto _ : state) {
+        received = 0;
+        web().hub.send(message);
+        while (received < count) {
+            std::this_thread::sleep_for(std::chrono::microseconds(50));
+        }
+    }
+    screens.clear();
+    while (!web().hub.callers().empty()) {
+        std::this_thread::sleep_for(std::chrono::milliseconds(1));
+    }
+}
+BENCHMARK(BM_LiveToAll)->Arg(1)->Arg(100)->UseRealTime()->Unit(benchmark::kMicrosecond);
+
+/// Gives one message to the send functions of 100 connections, as the program does on its own thread.
+void BM_LiveHub(benchmark::State& state) {
+    /// Drops the messages.
+    class Nowhere final : public LiveConnection {
+    public:
+        /// Counts the bytes.
+        void send(std::string_view message) override { bytes += message.size(); }
+        /// Has nothing to close.
+        void close(CloseCode /*code*/, std::string_view /*why*/) override {}
+        /// Gives an empty caller.
+        const Caller& caller() const noexcept override { return caller_; }
+
+        usize bytes{0};  ///< The number of bytes.
+
+    private:
+        Caller caller_;
+    };
+    LiveHub hub;
+    for (int i = 0; i < 100; ++i) {
+        hub.add(std::make_shared<Nowhere>());
+    }
+    for (auto _ : state) {
+        benchmark::DoNotOptimize(hub.send("message"));
+    }
+}
+BENCHMARK(BM_LiveHub);
+
+/// Makes the key of a pairing. It must be slow, so that a computer cannot try many codes.
+void BM_PairingKey(benchmark::State& state) {
+    for (auto _ : state) {
+        benchmark::DoNotOptimize(client::PairingKey::make("K7QM3XPD", "nonce"));
+    }
+}
+BENCHMARK(BM_PairingKey)->Unit(benchmark::kMillisecond);
 
 }  // namespace
 }  // namespace dc::server

@@ -10,6 +10,8 @@
 #include <deckcast/base/thread_pool.hpp>
 #include <deckcast/base/types.hpp>
 #include <deckcast/server/http.hpp>
+#include <deckcast/server/live.hpp>
+#include <deckcast/server/live_session.hpp>
 #include <deckcast/server/roles.hpp>
 #include <deckcast/server/router.hpp>
 #include <deckcast/server/settings.hpp>
@@ -22,6 +24,7 @@
 #include <memory>
 #include <mutex>
 #include <string>
+#include <string_view>
 #include <variant>
 #include <vector>
 
@@ -30,6 +33,7 @@ namespace dc::server {
 /// What a program gives to its server.
 struct Api {
     Router router;                                       ///< The routes.
+    std::vector<LiveRoute> live;                         ///< The paths for live connections.
     Roles roles;                                         ///< The roles and their permissions.
     std::vector<std::unique_ptr<SignInMethod>> sign_in;  ///< The ways to sign in, in their order.
 };
@@ -56,8 +60,9 @@ public:
     /// Opens the port when necessary and accepts requests.
     [[nodiscard]] Result<void> start();
 
-    /// Refuses new connections and requests. Requests that run get their replies. start() accepts requests again.
-    void stop() noexcept { accepting_ = false; }
+    /// Refuses new connections and requests, and closes the live connections. Requests that run get their replies.
+    /// start() accepts requests again.
+    void stop();
 
     /// Tells if the server accepts requests.
     [[nodiscard]] bool running() const noexcept { return accepting_; }
@@ -93,10 +98,41 @@ protected:
     /// Gives the largest body that a route permits.
     [[nodiscard]] u64 max_body() const noexcept;
 
+    /// Starts a live connection. The transport must work until its close() or until live_ended(). Gives null when the
+    /// server refuses the connection; the transport is then closed.
+    [[nodiscard]] std::shared_ptr<LiveSession> live_opened(HttpRequest request,
+                                                           std::shared_ptr<LiveTransport> transport);
+
+    /// Takes a message of a live connection. Call it from one thread for each connection, in the order of arrival.
+    void live_message(const std::shared_ptr<LiveSession>& session, std::string message);
+
+    /// Notes a sign of life with no message, for example a pong.
+    static void live_heard(const std::shared_ptr<LiveSession>& session);
+
+    /// Ends a live connection that the other side closed. More than one call is permitted.
+    void live_ended(const std::shared_ptr<LiveSession>& session);
+
+    /// Closes the live connections that gave no sign of life for a time. 0 closes all.
+    void close_live(CloseCode code, std::string_view why, std::chrono::nanoseconds silent_for);
+
+    /// Gives the paths of the live routes.
+    [[nodiscard]] const std::vector<LiveRoute>& live_routes() const noexcept { return api_.live; }
+
     /// Gives the options.
     [[nodiscard]] const ServerOptions& options() const noexcept { return options_; }
 
 private:
+    friend class LiveSession;
+
+    /// Adds an event of a live connection for the workers.
+    void add_event(const std::shared_ptr<LiveSession>& session, LiveSession::Event event);
+
+    /// Works on the events of a live connection until none waits.
+    void work_on(const std::shared_ptr<LiveSession>& session);
+
+    /// Does the work of one event.
+    void use_event(const std::shared_ptr<LiveSession>& session, LiveSession::Event event);
+
     /// Signs in, checks the permission and runs the handler.
     [[nodiscard]] HttpReply run(const Route& route, const HttpRequest& request) const;
 
@@ -108,10 +144,12 @@ private:
     bool open_{false};
     std::atomic<bool> accepting_{false};
     std::atomic<u32> waiting_{0};  ///< The requests that wait for a worker.
-    std::atomic<u32> active_{0};   ///< The requests with no reply.
+    std::atomic<u32> active_{0};   ///< The requests with no reply, and the live connections with a worker.
     std::mutex mutex_;
     std::condition_variable ended_condition_;
     bool ended_{false};
+    std::mutex live_mutex_;
+    std::vector<std::weak_ptr<LiveSession>> sessions_;
     ThreadPool workers_;  ///< The last member, so that the workers end before the other members.
 };
 

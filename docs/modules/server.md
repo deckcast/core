@@ -2,7 +2,7 @@
 
 `dc_server` is layer 3 of core, in the `connection` kit. It is the web server of the DeckCast programs: Keep, Backline, and later Floor and Vox. A program gives its routes, its roles and its ways to sign in. `dc_server` checks each request and runs the handler.
 
-It uses `dc_base`, `dc_client`, `dc_db` and `dc_net`. OpenSSL makes the random tokens. Drogon moves the bytes, and only `src/drogon_server.cpp` includes it. The build option `DC_WITH_SERVER` is OFF by default. Without it, `make_web_server()` gives `unsupported`, and all the other parts work.
+It uses `dc_base`, `dc_client`, `dc_db` and `dc_net`. OpenSSL makes the random tokens and the certificates. Drogon moves the bytes, and only `src/drogon_server.cpp` includes it. The build option `DC_WITH_SERVER` is OFF by default. Without it, `make_web_server()` gives `unsupported`, and all the other parts work.
 
 ## Contents
 
@@ -15,6 +15,9 @@ It uses `dc_base`, `dc_client`, `dc_db` and `dc_net`. OpenSSL makes the random t
 | `deckcast/server/roles.hpp` | `Roles`: which role has which permission |
 | `deckcast/server/sign_in.hpp` | `SignInMethod`, `TokenSignIn` and `connections_of` |
 | `deckcast/server/tokens.hpp` | `TokenStore`, `TokenInfo` and `install_server_schema` |
+| `deckcast/server/live.hpp` | `LiveRoute`, `LiveConnection`, `LiveHub` and `CloseCode`: messages in the two directions |
+| `deckcast/server/pairing.hpp` | `PairingDesk`: the program side of the pairing with a screen |
+| `deckcast/server/certificate.hpp` | `use_own_certificate`, `check_certificate` and `key_fingerprint` |
 | `deckcast/server/settings.hpp` | `ServerSettings`, `check_settings` and `is_loopback` |
 
 ## Example
@@ -57,6 +60,44 @@ A pattern has parts with text and parts with a name, for example `/api/v1/files/
 The routes are in a tree. The time of a search depends on the number of parts in the path, not on the number of routes.
 
 `Access::open` is for a route with no sign-in, for example `/api/v1/status`. `max_body` gives one route a different limit, for example for uploads. `headers` go into each reply of the route, also into a 401, 403 or 413.
+
+## Live messages
+
+A `LiveRoute` in `Api::live` is a path for WebSocket connections. The sign-in, the roles and the worker threads are the same as for a request.
+
+```cpp
+dc::server::LiveHub screens;
+api.live.push_back({"/api/v1/live", "show", [&](const LivePtr& c) { screens.add(c); }, use_message,
+                    [&](const LivePtr& c) { screens.remove(c); }});
+screens.send(layout);
+```
+
+- **Order.** The events of one connection run one after the other, in the order of the messages. The events of two connections can run at the same time.
+- **Sending.** `send()` does not wait for the network. Each thread can call it.
+- **Clock.** The server answers the clock messages of `dc_client` by itself. The handlers do not see them.
+- **Lost connections.** The server sends a ping each 10 s and closes a connection that is silent for 30 s.
+- **Limits.** A message has 256 KiB at most. A caller that sends faster than the server works gets the close code 1008.
+
+| Close code | Meaning |
+| --- | --- |
+| 1000 | The work is done, or the path has no live route |
+| 1001 | The server is off |
+| 1008 | The caller sends too fast |
+| 4401 | The sign-in is wrong, or the token was revoked |
+| 4403 | The role does not permit the route |
+| 4503 | The server has too much work |
+
+One message to 100 screens arrives at the last screen after about 3.5 ms (`BM_LiveToAll`, server and screens on one computer with 4 CPUs).
+
+## Pairing
+
+`PairingDesk` keeps the screens that wait, 32 at most. `pair(code, name)` finds the screen that shows the code, calls the function that makes its token, and sends the answer. It is slow by design, so call it on a worker thread. [dc_client](client.md#pairing) describes the messages and the proofs.
+
+The names of the waiting screens come from computers that did not sign in. Show them only as text.
+
+## Certificate
+
+`use_own_certificate()` makes a certificate and a key at the first start, and uses the same files later. A browser does not trust this certificate, but a paired screen does, because it remembers the key. A damaged file gives an error. The function does not make a new key then, because all the screens would need a new pairing.
 
 ## Sign-in
 

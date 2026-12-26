@@ -35,6 +35,11 @@ public:
         return reply.get_future().get();
     }
 
+    using HttpServer::close_live;
+    using HttpServer::live_ended;
+    using HttpServer::live_message;
+    using HttpServer::live_opened;
+
     /// Has no port.
     [[nodiscard]] u16 port() const noexcept override { return 0; }
 
