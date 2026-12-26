@@ -60,6 +60,10 @@ struct HttpReply {
     /// Makes a reply with a JSON text.
     [[nodiscard]] static HttpReply json(std::string body, int status = 200);
 
+    /// Makes the reply with a file, or with the part of it that the header "Range" asks for (status 206).
+    [[nodiscard]] static HttpReply of_file(const HttpRequest& request, const std::filesystem::path& file,
+                                           std::string content_type = "application/octet-stream");
+
     /// Makes a reply with no body.
     [[nodiscard]] static HttpReply empty(int status = 204);
 

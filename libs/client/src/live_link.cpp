@@ -62,9 +62,19 @@ std::string LiveLink::message() const {
     return why_;
 }
 
+/// Changes only the setting.
+void LiveLink::move_to(std::string url) {
+    const std::lock_guard lock(mutex_);
+    settings_.url = std::move(url);
+}
+
 /// The first reply to a clock request shows that the server accepted the token, so the link is online only then.
 bool LiveLink::run_connection() {
-    auto options = detail::websocket_options(settings_.url);
+    close_code_ = 0;
+    auto options = [this] {
+        const std::lock_guard lock(mutex_);
+        return detail::websocket_options(settings_.url);
+    }();
     if (!options) {
         set_state(LinkState::offline, options.error().message);
         return false;
@@ -91,6 +101,7 @@ bool LiveLink::run_connection() {
     s64 next_clock = 0;
     s64 last_received = monotonic_ns();
     const auto lost = [&](const std::string& why) {
+        close_code_ = socket.close_code();
         set_state(LinkState::offline, why);
         return online;
     };

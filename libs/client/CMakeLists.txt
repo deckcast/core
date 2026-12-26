@@ -6,9 +6,14 @@ dc_add_library(client
   SOURCES
     src/address.cpp
     src/api_error.cpp
+    src/karaoke_layout.cpp
     src/live_link.cpp
     src/pairing.cpp
+    src/program_search.cpp
     src/reconnecting.cpp
+    src/screen_link.cpp
+    src/screen_lyrics.cpp
+    src/screen_message.cpp
     src/server_link.cpp
     src/shared_clock.cpp
     src/slow_key.cpp
@@ -20,10 +25,16 @@ dc_add_library(client
     nlohmann_json::nlohmann_json
   TESTS
     tests/api_error_test.cpp
+    tests/karaoke_layout_test.cpp
     tests/live_link_test.cpp
     tests/pairing_test.cpp
+    tests/screen_link_test.cpp
+    tests/screen_lyrics_test.cpp
+    tests/screen_message_test.cpp
     tests/server_link_test.cpp
-    tests/shared_clock_test.cpp)
+    tests/shared_clock_test.cpp
+  BENCHMARKS
+    bench/screen_message_bench.cpp)
 
 # The test of the addresses uses a private header.
 if(TARGET dc_client_tests)

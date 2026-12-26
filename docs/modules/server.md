@@ -20,6 +20,7 @@ It uses `dc_base`, `dc_client`, `dc_db` and `dc_net`. OpenSSL makes the random t
 | `deckcast/server/tokens.hpp` | `TokenStore`, `TokenInfo` and `install_server_schema` |
 | `deckcast/server/live.hpp` | `LiveRoute`, `LiveConnection`, `LiveHub` and `CloseCode`: messages in the two directions |
 | `deckcast/server/pairing.hpp` | `PairingDesk`: the program side of the pairing with a screen |
+| `deckcast/server/screen_desk.hpp` | `ScreenDesk` and `ScreenInfo`: finds, pairs and controls the screens of a program |
 | `deckcast/server/certificate.hpp` | `use_own_certificate`, `check_certificate` and `key_fingerprint` |
 | `deckcast/server/settings.hpp` | `ServerSettings`, `check_settings` and `is_loopback` |
 
@@ -116,6 +117,39 @@ One message to 100 screens arrives at the last screen after about 3.5 ms (`BM_Li
 
 The names of the waiting screens come from computers that did not sign in. Show them only as text.
 
+## Screens
+
+`ScreenDesk` is all that a program needs for its screens. It joins the announcement on the local network, the pairing, the tokens, the live route and the files. [dc_client](client.md#screens) describes the messages.
+
+```cpp
+dc::server::ScreenDesk screens({"Vox on BAR-PC", "vox", key}, connections_of(*pool));
+screens.add_to(api);
+// Start the server here.
+screens.announce(server.port());
+screens.pair("K7QM-3XPD", "Bar");
+screens.show_all({0, dc::client::karaoke_zones(settings, video, lyrics)});
+screens.set_song({0.0, dc::server::live_time_ns(), 1.0});
+```
+
+| Route | Function |
+| --- | --- |
+| `/api/v1/pair` | The screens that show a code |
+| `/api/v1/screens/live` | The layouts, the song and the states |
+| `GET /api/v1/screens/files/{id}` | The files that the program shares, with ranges |
+
+- **Newest picture.** The desk keeps the newest layout of each screen and the song. A screen that comes back shows them at once. The database keeps only the list of the screens, so a program sends its layouts again when it starts.
+- **Speed.** A layout for 100 screens needs 0.004 ms on the thread of the program (`BM_ScreenDesk`).
+- **Same name.** A new screen with the name of an old one takes its place and its layout. The old one is removed.
+- **Tokens.** The screens have a token service of their own, `<product>-screen`. Their role permits only the two routes above.
+- **Files.** Only a file that the program shares goes out. Its ID comes from its path, its size and its time. A file that changed gives 404 until the program shares it again.
+
+The example program `dc_screen_desk` controls screens from the command line. Use it to test a screen before Floor and Vox have their own pages:
+
+1. Build core with `DC_WITH_SERVER=ON`.
+2. Start `dc_screen_desk --folder my-desk` on a computer in the network of the screen.
+3. Type `pair <code> Bar` with the code that the screen shows.
+4. Type `video <file>`, `lyrics <file>` and `play`. Type `help` for all the commands.
+
 ## Certificate
 
 `use_own_certificate()` makes a certificate and a key at the first start, and uses the same files later. A browser does not trust this certificate, but a paired screen does, because it remembers the key. A damaged file gives an error. The function does not make a new key then, because all the screens would need a new pairing.
@@ -150,7 +184,7 @@ A person has one account for all the programs of a shared database. Each program
 - **Log.** The program gives a function that gets each try, with the login, the address and the result.
 - **Changed roles.** A new role is active with the next request. A live connection keeps its old role, so close it with `LiveHub::close()`.
 
-Put `PasswordSignIn` before `TokenSignIn` in `Api::sign_in`, because `TokenSignIn` refuses each text that is not one of its tokens.
+`TokenSignIn` refuses only a text that starts with the name of its service. Other texts go to the next method, so one server can have more than one token service.
 
 ## Tokens
 

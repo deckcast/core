@@ -2,12 +2,7 @@
 // Copyright (C) 2026 The DeckCast authors
 #include "secrets.hpp"
 
-#include <deckcast/base/crypto.hpp>
-
-#include <openssl/rand.h>
-
 #include <chrono>
-#include <vector>
 
 namespace dc::server::detail {
 
@@ -15,15 +10,6 @@ namespace dc::server::detail {
 s64 now_ms() noexcept {
     return std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::system_clock::now().time_since_epoch())
         .count();
-}
-
-/// Uses the random source of OpenSSL.
-Result<std::string> random_hex(usize bytes) {
-    std::vector<u8> random(bytes);
-    if (RAND_bytes(random.data(), static_cast<int>(random.size())) != 1) {
-        return fail(ErrorCode::internal, "The random source of OpenSSL failed.");
-    }
-    return to_hex(random);
 }
 
 /// The scheme can have upper-case and lower-case letters.

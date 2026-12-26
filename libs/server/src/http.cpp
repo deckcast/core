@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 The DeckCast authors
+#include <deckcast/base/byte_range.hpp>
 #include <deckcast/client/api_error.hpp>
 #include <deckcast/server/http.hpp>
 
@@ -7,6 +8,8 @@
 #include <charconv>
 #include <chrono>
 #include <cstdio>
+#include <filesystem>
+#include <system_error>
 #include <utility>
 
 namespace dc::server {
@@ -72,6 +75,32 @@ HttpReply HttpReply::json(std::string body, int status) {
     HttpReply reply;
     reply.status = status;
     reply.body = std::move(body);
+    return reply;
+}
+
+/// A range that is not correct gives the whole file, and a range after the end gives the size (RFC 9110, section 14).
+HttpReply HttpReply::of_file(const HttpRequest& request, const std::filesystem::path& file, std::string content_type) {
+    std::error_code failed;
+    const auto size = static_cast<s64>(std::filesystem::file_size(file, failed));
+    if (failed) {
+        return error(fail(ErrorCode::not_found, "The file does not exist."));
+    }
+    HttpReply reply;
+    reply.content_type = std::move(content_type);
+    reply.headers.emplace_back("Accept-Ranges", "bytes");
+    const auto range = parse_range_header(request.header("range"), size);
+    if (!range && range.error().code == ErrorCode::conflict) {
+        reply = error(416, "range", range.error().message);
+        reply.headers.emplace_back("Content-Range", "bytes */" + std::to_string(size));
+        return reply;
+    }
+    reply.file = FilePart{file};
+    if (range && range.value()) {
+        reply.status = 206;
+        reply.file->offset = static_cast<u64>(range.value()->offset);
+        reply.file->length = static_cast<u64>(range.value()->length);
+        reply.headers.emplace_back("Content-Range", content_range_value(*range.value(), size));
+    }
     return reply;
 }
 

@@ -40,6 +40,7 @@
 | `deckcast/base/clock.hpp` | `dc::monotonic_ns()`: a monotonic clock |
 | `deckcast/base/types.hpp` | The short number types `dc::s8` to `dc::s64`, `dc::u8` to `dc::u64`, `dc::usize`, `dc::ssize`, `dc::f32` and `dc::f64` |
 | `deckcast/base/file_bytes.hpp` | `dc::read_file_bytes()`, `dc::ReadFileOptions` and `dc::SharedBytes`: read a whole file into memory, with a size limit, progress and a cancel flag. `dc::read_whole_file()` and `dc::read_text_file()` read a small file with one read, and `dc::write_file_atomic()` writes a file through a temporary file and a rename. The libraries use these for their project, settings and data files. See [specs/removable-drives.md](../specs/removable-drives.md) |
+| `deckcast/base/byte_range.hpp` | `dc::ByteRange`, `dc::parse_range_header()` and `dc::content_range_value()`: the part of a file that an HTTP request asks for |
 | `deckcast/base/folders.hpp` | The settings and data folders of the DeckCast programs, `dc::home_folder()`, `dc::environment_variable()` and `dc::environment_path()`. On Windows they read the wide value, so that a value with characters outside the code page is correct |
 
 ## Time zones and repeat times

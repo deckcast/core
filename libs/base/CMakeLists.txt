@@ -25,6 +25,7 @@ dc_add_library(base
   SOURCES
     src/about.cpp
     src/background_worker.cpp
+    src/byte_range.cpp
     src/clock.cpp
     src/cron.cpp
     src/crypto.cpp
@@ -63,6 +64,7 @@ dc_add_library(base
     tests/about_test.cpp
     tests/background_worker_test.cpp
     tests/byte_order_test.cpp
+    tests/byte_range_test.cpp
     tests/cancel_test.cpp
     tests/civil_test.cpp
     tests/clock_test.cpp
