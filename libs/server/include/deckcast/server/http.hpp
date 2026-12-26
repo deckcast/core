@@ -26,6 +26,7 @@ struct HttpRequest {
     net::Fields headers;                ///< The headers. The names have lower-case letters.
     std::string_view body;              ///< The body. It is valid as long as owner lives.
     std::shared_ptr<const void> owner;  ///< Keeps the memory of the body.
+    std::string address;                ///< The IP address of the caller, or of the proxy before the server.
     net::Fields params;                 ///< The parts of the path that the route names. The router fills them.
 
     /// Gives the value of a header, or an empty text. Write the name in lower-case letters.

@@ -18,6 +18,20 @@ TEST(Roles, Includes) {
     EXPECT_FALSE(roles.permits("editor", "manage"));
 }
 
+/// A role on one channel has no effect on the other channels. A role on all the channels has.
+TEST(Roles, Channels) {
+    Roles roles;
+    roles.add("reader", {"read"}).add("editor", {"edit"}, {"reader"});
+    Caller caller;
+    caller.role = "reader";
+    caller.channels = {{3, "editor"}, {4, "unknown"}};
+    EXPECT_TRUE(roles.permits(caller, "edit", 3));
+    EXPECT_FALSE(roles.permits(caller, "edit", 4));
+    EXPECT_FALSE(roles.permits(caller, "edit"));
+    EXPECT_TRUE(roles.permits(caller, "read", 4));
+    EXPECT_TRUE(roles.permits(caller, "read"));
+}
+
 /// An unknown role permits nothing, also when a route needs no permission.
 TEST(Roles, Unknown) {
     Roles roles;

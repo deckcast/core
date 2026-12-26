@@ -2,6 +2,7 @@
 // Copyright (C) 2026 The DeckCast authors
 #include <deckcast/server/roles.hpp>
 
+#include <algorithm>
 #include <utility>
 
 namespace dc::server {
@@ -23,6 +24,14 @@ Roles& Roles::add(std::string name, std::initializer_list<std::string_view> perm
 bool Roles::permits(std::string_view role, std::string_view permission) const {
     const auto it = roles_.find(role);
     return it != roles_.end() && (permission.empty() || it->second.contains(permission));
+}
+
+/// Looks at the general role first.
+bool Roles::permits(const Caller& caller, std::string_view permission, s64 channel) const {
+    return permits(caller.role, permission) ||
+           (channel != all_channels && std::ranges::any_of(caller.channels, [&](const ChannelRole& known) {
+                return known.channel == channel && permits(known.role, permission);
+            }));
 }
 
 }  // namespace dc::server

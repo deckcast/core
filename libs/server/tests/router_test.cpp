@@ -85,6 +85,11 @@ TEST(Router, FindsMistakes) {
     Router no_handler;
     no_handler.add(Route{"GET", "/files", "", {}});
     EXPECT_FALSE(no_handler.check().ok());
+    Route no_channel{"GET", "/items/{id}", "", [](const Caller&, const HttpRequest&) { return HttpReply::empty(); }};
+    no_channel.channel = "channel";
+    Router wrong_channel;
+    wrong_channel.add(std::move(no_channel));
+    EXPECT_FALSE(wrong_channel.check().ok());
 }
 
 /// The server needs the largest limit of the routes.

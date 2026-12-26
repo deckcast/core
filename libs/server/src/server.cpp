@@ -144,7 +144,15 @@ HttpReply HttpServer::run(const Route& route, const HttpRequest& request) const 
             return std::move(*refused);
         }
         const auto& known = std::get<Caller>(caller);
-        if (!api_.roles.permits(known.role, route.permission)) {
+        s64 channel = all_channels;
+        if (!route.channel.empty()) {
+            const auto id = request.id(route.channel);
+            if (!id) {
+                return HttpReply::error(id.error());
+            }
+            channel = id.value();
+        }
+        if (route.access != Access::any_role && !api_.roles.permits(known, route.permission, channel)) {
             return HttpReply::error(403, "forbidden", "The role of the caller does not permit this.");
         }
         return route.handler(known, request);

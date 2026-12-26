@@ -10,6 +10,7 @@
 | `deckcast/client/live_link.hpp` | `LiveLink`, `LiveSettings` and `LiveEvents`: messages in the two directions |
 | `deckcast/client/shared_clock.hpp` | `SharedClock`: the time of the server |
 | `deckcast/client/pairing.hpp` | `PairingCode` and `pair_with_server`, and the messages and proofs of a pairing |
+| `deckcast/client/slow_key.hpp` | `slow_key` and `same_secret`: keys from passwords and codes |
 | `deckcast/client/reconnecting.hpp` | `Reconnecting`: a mixin that connects again after each failure |
 | `deckcast/client/api_error.hpp` | `http_status`, `api_code`, `error_body` and `read_error`: the form of the errors, which the servers use too |
 

@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 The DeckCast authors
+#include <deckcast/client/slow_key.hpp>
 #include <deckcast/server/pairing.hpp>
 
 #include <algorithm>
@@ -52,7 +53,7 @@ Result<WaitingScreen> PairingDesk::pair(std::string_view text, const std::string
     }
     for (const Waiting& w : all) {
         const auto key = client::PairingKey::make(*code, w.hello.nonce);
-        if (!key || !client::same_proof(w.hello.proof, key.value().proof(w.hello, server_key_))) {
+        if (!key || !client::same_secret(w.hello.proof, key.value().proof(w.hello, server_key_))) {
             continue;
         }
         auto token = issue_(w.hello.device, name);

@@ -75,9 +75,6 @@ private:
     std::array<u8, 32> key_;
 };
 
-/// Compares two proofs. The time does not tell how much of them is equal.
-[[nodiscard]] bool same_proof(std::string_view a, std::string_view b) noexcept;
-
 /// The code that a screen shows now. A new code comes after 5 minutes and after five wrong answers. More than one
 /// connection can use it, one for each program that the screen found.
 class PairingCode {

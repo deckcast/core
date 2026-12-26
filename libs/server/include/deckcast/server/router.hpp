@@ -7,6 +7,7 @@
 
 #include <deckcast/base/result.hpp>
 #include <deckcast/base/types.hpp>
+#include <deckcast/server/caller.hpp>
 #include <deckcast/server/http.hpp>
 
 #include <functional>
@@ -18,14 +19,6 @@
 
 namespace dc::server {
 
-/// The person or the program that sent a request.
-struct Caller {
-    s64 id{0};         ///< The ID of the token or the account. 0 for a request with no sign-in.
-    std::string name;  ///< The name for people and logs.
-    std::string role;  ///< The role, for example "editor".
-    s64 subject{0};    ///< What the token belongs to, for example a Keep host. 0 for nothing.
-};
-
 /// Makes the reply of a request. It runs on a worker thread, so it can wait for a database. More than one thread can
 /// call it at the same time.
 using Handler = std::function<HttpReply(const Caller&, const HttpRequest&)>;
@@ -33,6 +26,7 @@ using Handler = std::function<HttpReply(const Caller&, const HttpRequest&)>;
 /// Who can use a route.
 enum class Access {
     signed_in,  ///< A caller with the permission of the route.
+    any_role,   ///< Each caller that signed in, also one with no role.
     open,       ///< Each caller, with no sign-in.
 };
 
@@ -45,6 +39,9 @@ struct Route {
     Access access{Access::signed_in};  ///< Who can use the route.
     u64 max_body{0};                   ///< The largest body in bytes. 0 uses the limit of the server.
     net::Fields headers{};  ///< Headers for each reply of the route, also when it refuses the caller or the body.
+    /// The named part of the pattern with the ID of the channel, for example "channel". The caller then needs the
+    /// permission on this channel. Empty needs the permission on all the channels.
+    std::string channel{};
 };
 
 /// Keeps the routes in a tree of path parts. A part with text has priority over a part with a name.

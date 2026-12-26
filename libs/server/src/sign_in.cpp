@@ -5,26 +5,9 @@
 #include <string_view>
 #include <utility>
 
+#include "secrets.hpp"
+
 namespace dc::server {
-
-namespace {
-
-/// Tells if a text starts with "Bearer ". The scheme can have upper-case and lower-case letters.
-bool is_bearer(std::string_view text) {
-    constexpr std::string_view scheme = "bearer ";
-    if (text.size() < scheme.size()) {
-        return false;
-    }
-    for (usize i = 0; i < scheme.size(); ++i) {
-        const char c = text[i];
-        if ((c >= 'A' && c <= 'Z' ? static_cast<char>(c - 'A' + 'a') : c) != scheme[i]) {
-            return false;
-        }
-    }
-    return true;
-}
-
-}  // namespace
 
 /// Takes a lease for each call.
 UseConnection connections_of(db::ConnectionPool& pool) {
@@ -42,11 +25,10 @@ TokenSignIn::TokenSignIn(TokenStore tokens, UseConnection use) : tokens_(std::mo
 
 /// Leaves other schemes to other methods.
 Result<std::optional<Caller>> TokenSignIn::sign_in(const HttpRequest& request) {
-    std::string_view text = request.header("authorization");
-    if (!is_bearer(text)) {
+    const std::string_view text = detail::bearer(request.header("authorization"));
+    if (text.empty()) {
         return std::optional<Caller>();
     }
-    text.remove_prefix(7);
     std::optional<Caller> caller;
     const auto used = use_([&](db::Connection& connection) -> Result<void> {
         auto token = tokens_.find(connection, text);
@@ -54,7 +36,7 @@ Result<std::optional<Caller>> TokenSignIn::sign_in(const HttpRequest& request) {
             return token.error();
         }
         TokenInfo& t = token.value();
-        caller = Caller{t.id, std::move(t.name), std::move(t.role), t.subject};
+        caller = Caller{t.id, std::move(t.name), std::move(t.role), t.subject, CallerKind::token};
         return {};
     });
     if (!used) {

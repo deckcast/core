@@ -54,6 +54,9 @@ public:
     /// Gives the caller. It is empty before the sign-in.
     [[nodiscard]] const Caller& caller() const noexcept override { return caller_; }
 
+    /// Gives the channel. It is empty before the sign-in.
+    [[nodiscard]] s64 channel() const noexcept override { return channel_; }
+
 private:
     friend class HttpServer;
 
@@ -71,6 +74,7 @@ private:
     const LiveRoute& route_;
     HttpRequest request_;
     Caller caller_;
+    s64 channel_{all_channels};
     mutable std::mutex mutex_;
     std::shared_ptr<LiveTransport> transport_;  ///< Null after the end.
     std::deque<Event> events_;                  ///< What the worker must do.

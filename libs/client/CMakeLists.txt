@@ -11,6 +11,7 @@ dc_add_library(client
     src/reconnecting.cpp
     src/server_link.cpp
     src/shared_clock.cpp
+    src/slow_key.cpp
   DEPS
     deckcast::base
     deckcast::net
