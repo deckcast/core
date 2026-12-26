@@ -2,6 +2,7 @@
 // Copyright (C) 2026 The DeckCast authors
 #include <deckcast/venue_ui/guest_mode_page.hpp>
 
+#include "id_table.hpp"
 #include "setting_fields.hpp"
 
 #include <deckcast/venue_ui/night_text.hpp>
@@ -62,16 +63,14 @@ void GuestModePage::build_list(ui::Stack& column) {
     column.emplace<ui::Panel>("Guest mode").set_body(std::move(head));
 
     auto body = std::make_unique<ui::Stack>(ui::Axis::vertical, 10.0F);
-    rows_ = std::make_shared<ui::StringTableModel>();
-    table_ = &body->emplace<ui::Table>(song_columns(), rows_, ui::SelectionMode::single);
+    table_ = &body->emplace<detail::IdTable>(song_columns());
     table_->set_accessible_name("Songs of the guests");
     table_->set_flex(1);
     table_->on_selection_change([this] { selection_changed(); });
     remove_button_ = &body->emplace<ui::Stack>(ui::Axis::horizontal, 8.0F).emplace<ui::Button>("Remove the song");
     remove_button_->on_click([this] {
-        const auto selected = table_->selected_rows();
-        if (!selected.empty() && selected.front() < tracks_.size()) {
-            actions_.remove(tracks_[selected.front()]);
+        if (const auto track = table_->selected_id()) {
+            actions_.remove(*track);
         }
     });
     auto& panel = column.emplace<ui::Panel>("Songs of the guests");
@@ -104,19 +103,13 @@ void GuestModePage::build_limits(ui::Stack& column) {
 
 /// Keeps the selection on the same song when the list changes.
 void GuestModePage::show(const std::vector<venue::GuestPick>& waiting, bool has_pin, usize pool_songs) {
-    const auto selected = table_->selected_rows();
-    const s64 track = !selected.empty() && selected.front() < tracks_.size() ? tracks_[selected.front()] : 0;
+    std::vector<s64> tracks;
     std::vector<std::vector<std::string>> rows;
-    tracks_.clear();
     for (const venue::GuestPick& p : waiting) {
         rows.push_back({p.song.title, p.song.artist});
-        tracks_.push_back(p.song.track);
+        tracks.push_back(p.song.track);
     }
-    rows_->set_rows(std::move(rows));
-    table_->rows_changed(root_.context());
-    const auto found = std::ranges::find(tracks_, track);
-    table_->select(root_.context(),
-                   found == tracks_.end() ? ui::RowList::no_row : static_cast<usize>(found - tracks_.begin()));
+    table_->set_rows(root_.context(), std::move(tracks), std::move(rows));
     selection_changed();
 
     status_->set_text(pool_songs == 0 ? "The song list is empty. Select a different list."
@@ -129,7 +122,7 @@ void GuestModePage::show(const std::vector<venue::GuestPick>& waiting, bool has_
 
 /// Uses the selection of the table.
 void GuestModePage::selection_changed() {
-    remove_button_->set_enabled(!table_->selected_rows().empty());
+    remove_button_->set_enabled(table_->selected_id().has_value());
 }
 
 /// Tells the guest what to do next.

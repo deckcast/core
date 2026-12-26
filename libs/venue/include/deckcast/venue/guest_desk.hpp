@@ -189,6 +189,30 @@ private:
     const text::WordFilter& filter_;
 };
 
+class GuestDesk;
+
+/// All that the staff can change on the guest page. A program saves it, and applies it to the page.
+struct GuestSettings {
+    GuestRules rules;              ///< The rules for all the parts.
+    bool songs_on{true};           ///< The switch of the song requests.
+    bool singing_on{true};         ///< The switch of the sign-up of singers.
+    bool messages_on{true};        ///< The switch of the messages.
+    library::RequestLimits songs;  ///< The limits of the song requests.
+    s64 most_waiting{2};           ///< The number of songs that one guest can have in the list of singers.
+    GuestMessageLimits messages;   ///< The limits of the messages.
+
+    /// Connects the settings to the settings of a program. The blocked words are a list, so they are not in the map.
+    void bind(SettingsMap& map, std::string_view prefix);
+
+    /// Uses the settings for a page. The opening hours from the plan of the night do not change.
+    void apply(GuestDesk& desk) const;
+};
+
+/// Blocks a phone. Its messages go away from the screens, and its requests go away from the list. Its singer stays,
+/// because the host decides about the singers.
+[[nodiscard]] Result<void> block_phone(GuestStore& guests, library::RequestStore& requests, NightId night,
+                                       PhoneId phone, s64 now_ms);
+
 /// The guest page of one night: the phones, and all the parts with the same rules. The stores and the pools must live
 /// longer than this object. For one thread at a time, as the stores are.
 class GuestDesk {
@@ -217,9 +241,10 @@ public:
     /// Changes the name of a phone.
     [[nodiscard]] Result<GuestReply> set_name(const GuestPhone& phone, std::string_view name);
 
-    /// Blocks a phone. Its messages go away from the screens, and its requests go away from the list. Its singer stays,
-    /// because the host decides about the singers.
-    [[nodiscard]] Result<void> block(PhoneId phone, s64 now_ms);
+    /// Blocks a phone, as block_phone() does.
+    [[nodiscard]] Result<void> block(PhoneId phone, s64 now_ms) {
+        return block_phone(guests_, requests_, night_, phone, now_ms);
+    }
 
     /// Changes the rules.
     void set_rules(GuestRules rules);

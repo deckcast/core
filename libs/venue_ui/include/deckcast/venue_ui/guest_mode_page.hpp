@@ -22,6 +22,10 @@
 
 namespace dc::venue_ui {
 
+namespace detail {
+class IdTable;
+}  // namespace detail
+
 /// All the settings of guest mode.
 struct GuestModeOptions {
     venue::SongLimits limits{.no_repeat_ms = 7'200'000, .longest_ms = 420'000};  ///< Which songs can play.
@@ -63,9 +67,7 @@ private:
 
     GuestModeOptions options_;
     Actions actions_;
-    std::vector<s64> tracks_;  ///< The tracks of the rows.
-    std::shared_ptr<ui::StringTableModel> rows_;
-    ui::Table* table_{nullptr};
+    detail::IdTable* table_{nullptr};  ///< The songs of the guests. The IDs are the tracks.
     ui::Label* status_{nullptr};
     ui::Button* start_button_{nullptr};
     ui::Button* pin_button_{nullptr};

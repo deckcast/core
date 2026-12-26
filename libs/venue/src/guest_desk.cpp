@@ -252,16 +252,41 @@ Result<GuestReply> GuestDesk::set_name(const GuestPhone& phone, std::string_view
 }
 
 /// Blocks first, so that the phone adds nothing after its requests are gone.
-Result<void> GuestDesk::block(PhoneId phone, s64 now_ms) {
-    auto found = guests_.phone(night_, phone);
+Result<void> block_phone(GuestStore& guests, library::RequestStore& requests, NightId night, PhoneId phone,
+                         s64 now_ms) {
+    auto found = guests.phone(night, phone);
     if (!found) {
         return found.error();
     }
-    if (auto blocked = guests_.set_blocked(night_, phone, true, now_ms); !blocked) {
+    if (auto blocked = guests.set_blocked(night, phone, true, now_ms); !blocked) {
         return blocked;
     }
-    auto removed = requests_.remove_guest(found.value().key);
+    auto removed = requests.remove_guest(found.value().key);
     return removed ? Result<void>{} : Result<void>{removed.error()};
+}
+
+/// A value outside the range gives the default.
+void GuestSettings::bind(SettingsMap& map, std::string_view prefix) {
+    const std::string start = std::string(prefix) + ".";
+    rules.bind(map, prefix);
+    songs.bind(map, start + "requests");
+    map.bind(start + "songs_on", songs_on)
+        .bind(start + "singing_on", singing_on)
+        .bind(start + "messages_on", messages_on)
+        .bind(start + "most_waiting", most_waiting, {1, 100})
+        .bind(start + "messages.count", messages.messages, {0, 1000})
+        .bind(start + "messages.window_ms", messages.window_ms, {0, 86'400'000});
+}
+
+/// Changes only the switch of the hours.
+void GuestSettings::apply(GuestDesk& desk) const {
+    desk.set_rules(rules);
+    desk.songs.hours().on = songs_on;
+    desk.singing.hours().on = singing_on;
+    desk.messages.hours().on = messages_on;
+    desk.songs.limits = songs;
+    desk.singing.most_waiting = most_waiting;
+    desk.messages.limits = messages;
 }
 
 }  // namespace dc::venue

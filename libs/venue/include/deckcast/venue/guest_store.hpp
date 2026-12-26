@@ -99,9 +99,12 @@ public:
     /// Gives the number of messages of a phone from a time.
     [[nodiscard]] Result<s64> messages_since(PhoneId phone, s64 at_ms);
 
-    /// Approves or declines a message. A declined message can show later, and a message that shows can go away. Gives
-    /// ErrorCode::conflict when the message has the state already, or for TextState::waiting.
-    [[nodiscard]] Result<void> set_state(NightId night, GuestMessageId message, TextState state, s64 now_ms);
+    /// Approves or declines a message. A declined message can show later, and a message that shows can go away.
+    /// @param seen  The state that the person sees. A different state in the database gives ErrorCode::conflict, so
+    ///              that a message that a second person declined does not go on the screens. No value does no test.
+    /// Gives ErrorCode::conflict when the message has the state already, or for TextState::waiting.
+    [[nodiscard]] Result<void> set_state(NightId night, GuestMessageId message, TextState state, s64 now_ms,
+                                         std::optional<TextState> seen = {});
 
     /// Removes the phones and the messages of a night, because the names and the texts are personal data. Call it some
     /// time after the night.

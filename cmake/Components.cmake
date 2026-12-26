@@ -48,7 +48,7 @@ set(_dc_needs_control base)
 set(_dc_needs_ui base)
 set(_dc_needs_app ui base)
 set(_dc_needs_venue_web base client db library net server venue)
-set(_dc_needs_venue_ui app base db ui venue)
+set(_dc_needs_venue_ui app base db library ui venue)
 set(_dc_needs_broadcast_ui app base broadcast db ui)
 
 if(DC_LIBRARIES STREQUAL "all" OR DC_LIBRARIES STREQUAL "")

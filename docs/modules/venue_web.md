@@ -20,6 +20,7 @@ The page is at `/tonight`. The site must live longer than the server, and the po
 
 - `song_started()` and `song_ended()` tell the guests what plays. The songs also go into "Played tonight".
 - `change()` changes the rules or the hours while the server runs.
+- The staff page is `GuestPage` in [dc_venue_ui](venue_ui.md).
 - `phones_now()` gives the number of phones that have the page open.
 
 The stores of the site are for one thread at a time, and the site has the lock. Do not use the same store objects in the window of the program. Open the database a second time for the staff page.

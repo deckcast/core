@@ -9,6 +9,7 @@
 #include "db_test_util.hpp"
 #include "filler_window.hpp"
 #include "golden_compare.hpp"
+#include "guest_page_window.hpp"
 #include "sample_night.hpp"
 
 #include <gtest/gtest.h>
@@ -65,6 +66,24 @@ TEST(VenueGolden, GuestModeInFloor) {
                      true, 412);
     ui::expect_golden(dc::app::draw_root(window.root, {1100, 620}, 1.0F), DC_VENUE_UI_GOLDEN_DIR,
                       "guest_mode_floor_light.png");
+}
+
+/// Checks the staff page of the phones, with a hidden message, a message on the screens and the QR code.
+TEST(VenueGolden, GuestPageInFloor) {
+    const dc::db::test::TempDatabase file("venue_ui_golden");
+    dc::db::Config config;
+    config.file = file.path();
+    test::GuestPageWindow window(config, ui::Theme::make(ui::Product::floor, ui::Mode::dark));
+    const auto shown = window.send("a", "Maya", "Happy 30th Rosa!");
+    ASSERT_TRUE(window.server.guests->set_state(window.night, shown.id, dc::venue::TextState::shown, window.now).ok());
+    window.send("b", "Jon", "Shout out to table 4");
+    window.send("c", "", "a darn text", dc::venue::TextProblem::blocked_word);
+    window.page.show_address("http://192.168.1.20:8080/tonight");
+    window.page.show_phones(46);
+    window.tick();
+    window.select(0);
+    ui::expect_golden(dc::app::draw_root(window.root, {1100, 760}, 1.0F), DC_VENUE_UI_GOLDEN_DIR,
+                      "guest_page_floor_dark.png");
 }
 
 /// Checks the screen of the guests, after a guest added a song.

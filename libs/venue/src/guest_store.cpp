@@ -194,7 +194,8 @@ Result<s64> GuestStore::messages_since(PhoneId phone, s64 at_ms) {
 }
 
 /// Two persons who answer at the same time: the second one with the same answer gets the conflict.
-Result<void> GuestStore::set_state(NightId night, GuestMessageId message, TextState state, s64 now_ms) {
+Result<void> GuestStore::set_state(NightId night, GuestMessageId message, TextState state, s64 now_ms,
+                                   std::optional<TextState> seen) {
     auto batch = Batch::begin(*db_);
     if (!batch) {
         return batch.error();
@@ -207,7 +208,8 @@ Result<void> GuestStore::set_state(NightId night, GuestMessageId message, TextSt
     if (!found) {
         return found.error();
     }
-    if (state == TextState::waiting || state == found.value().state) {
+    if (const TextState present = found.value().state;
+        state == TextState::waiting || state == present || (seen && *seen != present)) {
         return fail(ErrorCode::conflict, "The message has a different state now.");
     }
     if (auto changed =

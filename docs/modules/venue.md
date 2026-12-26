@@ -164,10 +164,11 @@ The base class does the tests that are the same for each action: the hours of th
 
 Each action gives a `GuestReply`. Its `GuestAnswer` tells the page why something did not happen. An error is only for a fault, for example a database that does not answer.
 
-- **Approval.** `GuestMessage` derives from `Moderated`. A new message always waits, and `can_show()` is false until a person approves it with `GuestStore::set_state()`.
+- **Approval.** `GuestMessage` derives from `Moderated`. A new message always waits, and `can_show()` is false until a person approves it with `GuestStore::set_state()`. Give the state that the person sees, so that a message that a second person declined does not go on the screens.
 - **Word filter.** A message with a blocked word or a link also waits, with its `problem`. The guest gets the usual answer, so that a guest does not try words one after the other. A name with a problem is refused, because the name of a singer goes on the screens with no approval.
 - **Block.** `GuestDesk::block()` declines the messages of the phone and removes its requests and votes. Its singer stays: the host decides.
 - **Personal data.** Call `GuestStore::forget(night)` and `RequestStore::remove_before(time)` some time after the night.
+- **Settings.** `GuestSettings` has all that the staff can change. `bind()` connects it to the settings of a program, and `apply()` uses it for a `GuestDesk`. The hours from the plan do not change.
 - **Songs.** The program makes the `SongPool` of the guests. Leave out the songs that the venue does not offer.
 
 ## Changes from other programs

@@ -171,6 +171,35 @@ TEST_F(GuestDeskTest, Messages) {
     EXPECT_TRUE(guests_->messages(night_, TextState::shown).value().empty());
 }
 
+/// Checks that the settings of the staff go to each part, and that the hours of the plan stay.
+TEST_F(GuestDeskTest, AppliesTheSettings) {
+    GuestSettings settings;
+    dc::SettingsMap map;
+    settings.bind(map, "guests");
+    settings.singing_on = false;
+    settings.songs.songs = 2;
+    settings.most_waiting = 5;
+    settings.messages.messages = 1;
+    dc::Settings file;
+    map.save(file);
+    map.reset();
+    EXPECT_TRUE(settings.singing_on);
+    map.load(file);
+    settings.rules.blocked_words = {"heck"};
+    desk_->songs.hours().closes_ms = at(30);
+    settings.apply(*desk_);
+    const GuestPhone p = phone("a");
+    EXPECT_EQ(answer(desk_->singing.sign_up(p, 1, at(1))), closed);
+    EXPECT_EQ(answer(desk_->songs.ask(p, 1, at(1))), done);
+    EXPECT_EQ(answer(desk_->songs.ask(p, 2, at(1))), done);
+    EXPECT_EQ(answer(desk_->songs.ask(p, 3, at(1))), too_many);
+    EXPECT_EQ(answer(desk_->songs.ask(p, 3, at(30))), closed);
+    EXPECT_EQ(answer(desk_->messages.send(p, "Hi", at(1))), done);
+    EXPECT_EQ(answer(desk_->messages.send(p, "Hi", at(1))), too_many);
+    EXPECT_EQ(answer(desk_->set_name(p, "Heck")), bad_name);
+    EXPECT_EQ(desk_->singing.most_waiting, 5);
+}
+
 /// Checks that a blocked phone leaves no request and no message.
 TEST_F(GuestDeskTest, BlocksAPhone) {
     const GuestPhone p = phone("a");
