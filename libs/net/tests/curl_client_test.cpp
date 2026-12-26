@@ -253,6 +253,22 @@ TEST(CurlClient, GetsABody) {
     EXPECT_EQ(response.value().header("Content-Type"), "text/plain");
 }
 
+/// A client for the local network goes to the server and not to the proxy of the environment.
+TEST(CurlClient, GoesAroundAProxy) {
+    LoopbackServer server;
+    ASSERT_TRUE(server.ok());
+    HttpRequest request;
+    request.url = server.url("/hello");
+    ::unsetenv("no_proxy");
+    ::unsetenv("NO_PROXY");
+    ::setenv("http_proxy", "http://127.0.0.1:1", 1);
+    CurlClientOptions options;
+    EXPECT_FALSE(make_curl_client(options)->send(request).ok());
+    options.use_proxy = false;
+    EXPECT_TRUE(make_curl_client(options)->send(request).ok());
+    ::unsetenv("http_proxy");
+}
+
 /// A redirect is followed; the headers and the URL are those of the last response.
 TEST(CurlClient, FollowsRedirects) {
     LoopbackServer server;

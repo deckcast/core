@@ -25,7 +25,7 @@ These functions are not for the audio thread, because they wait for the network.
 
 - `send()` fails with `io` only when no response arrives: a DNS, connection, TLS or timeout failure, or a body larger than `max_body`. A status of 400 or more is a response, not a failure.
 - The client follows redirects (5 by default). `final_url` is the URL after the redirects, and `headers` are the headers of the last response.
-- libcurl uses the proxy settings of the environment (`http_proxy`, `https_proxy` and `no_proxy`).
+- libcurl uses the proxy settings of the environment (`http_proxy`, `https_proxy` and `no_proxy`). `use_proxy = false` turns them off, for a server on the local network.
 - One libcurl client sends one request at a time. Requests from more than one thread wait for each other. To send requests in parallel, make more than one client.
 
 `download(request, file)` writes the body of a GET request to a file, for bodies that are too large for memory (`max_body` does not apply).

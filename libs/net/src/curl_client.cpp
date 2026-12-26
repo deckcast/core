@@ -255,11 +255,14 @@ public:
     }
 
 private:
-    /// Sets the name of the program and how libcurl checks the server. Gives false when libcurl cannot check a pinned
-    /// key. The request must then not start, because nothing would check the server.
+    /// Sets the name of the program, the use of a proxy, and how libcurl checks the server. Gives false when libcurl
+    /// cannot check a pinned key. The request must then not start, because nothing would check the server.
     [[nodiscard]] bool set_identity(CURL* h) const {
         if (!options_.user_agent.empty()) {
             curl_easy_setopt(h, CURLOPT_USERAGENT, options_.user_agent.c_str());
+        }
+        if (!options_.use_proxy) {
+            curl_easy_setopt(h, CURLOPT_PROXY, "");  // An empty text turns the settings of the environment off.
         }
         if (!options_.ca_bundle.empty()) {
             curl_easy_setopt(h, CURLOPT_CAINFO, options_.ca_bundle.c_str());
