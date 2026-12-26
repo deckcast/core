@@ -92,12 +92,12 @@ struct CurlClientOptions {
     /// The User-Agent header. Metadata services need one that names the product, its version and
     /// a contact, for example "DeckCast-Label/1.2 ( https://example.org/contact )".
     std::string user_agent;
-    std::string ca_bundle;  ///< A CA certificate file. Empty uses the default of libcurl.
-    /// The fingerprint of the key of the server, as in TlsOptions::pinned_key. When it has a value, an encrypted
-    /// connection accepts only this server.
-    std::string pinned_key;
+    std::string ca_bundle;       ///< A CA certificate file. Empty uses the default of libcurl.
     int max_redirects{5};        ///< The most redirects to follow.
     usize max_body{64U << 20U};  ///< The largest response body, in bytes. A larger body fails with io.
+    /// The fingerprint of the key of the server, as in TlsOptions::pinned_key. When it has a value, an encrypted
+    /// connection accepts only this server.
+    std::string pinned_key{};
 };
 
 /// Makes an HTTP client that uses libcurl. One client sends one request at a time; requests from
