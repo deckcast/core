@@ -2,7 +2,8 @@
 // Copyright (C) 2026 The DeckCast authors
 #include <deckcast/broadcast/day_log.hpp>
 
-#include "schema.hpp"
+#include "fit_text.hpp"
+#include "open_store.hpp"
 
 #include <deckcast/broadcast/local_plan_store.hpp>
 #include <deckcast/db/read_rows.hpp>
@@ -20,6 +21,7 @@ using db::ChangeType;
 using db::column_enum;
 using db::enum_value;
 using db::Value;
+using detail::fit;
 
 constexpr std::string_view rundown_columns =
     "SELECT id, kind, start_mode, starts_ms, ends_ms, show_id, show_time_id, media_id, title, artist, album, "
@@ -27,21 +29,6 @@ constexpr std::string_view rundown_columns =
 constexpr std::string_view as_run_columns =
     "SELECT id, kind, state, planned_ms, starts_ms, ends_ms, show_id, show_time_id, media_id, title, artist, album, "
     "source_name, person_name, listeners FROM broadcast_as_run ";
-
-/// The texts of the library can be longer than the columns.
-constexpr usize max_text = 200;
-
-/// Gives a text that fits in a column. It does not cut a UTF-8 character.
-std::string fit(const std::string& text) {
-    usize size = text.size();
-    if (size > max_text) {
-        size = max_text;
-        while (size > 0 && (static_cast<u8>(text[size]) & 0xC0U) == 0x80U) {
-            --size;
-        }
-    }
-    return text.substr(0, size);
-}
 
 /// Reads an item from a row of rundown_columns.
 RundownItem read_item(const db::Statement& s) {
@@ -104,16 +91,12 @@ Result<void> insert_rows(db::Connection& db, std::string_view sql, std::span<con
 
 /// Opens the connection, then the log.
 Result<std::unique_ptr<DayLog>> DayLog::open(const db::Config& config, std::string_view origin) {
-    auto connection = db::Connection::open(config);
-    if (!connection) {
-        return connection.error();
-    }
-    return open(std::move(connection).value(), origin);
+    return detail::open_store<DayLog>(config, origin);
 }
 
 /// Has the same tables as LocalPlanStore, so that the two can use one database.
 Result<std::unique_ptr<DayLog>> DayLog::open(std::unique_ptr<db::Connection> connection, std::string_view origin) {
-    const auto steps = connection ? detail::schema_of(connection->backend()) : std::span<const db::Migration>{};
+    const auto steps = detail::schema_for(connection);
     auto opened = open_tracked(std::move(connection), module, steps, origin);
     if (!opened) {
         return opened.error();
@@ -130,10 +113,7 @@ Result<void> DayLog::save(ChannelId channel, const Rundown& rundown) {
     if (!batch) {
         return batch.error();
     }
-    const auto known = db::read_row<s64>(
-        *db_, "SELECT id FROM broadcast_channel ", "WHERE id = ?", {channel},
-        [](const db::Statement& s) { return s.column_int(0); }, "The channel does not exist.");
-    if (!known) {
+    if (auto known = detail::require_channel(*db_, channel); !known) {
         return known.error();
     }
     // Late adverts can start after the last hour.

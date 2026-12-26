@@ -32,7 +32,7 @@ BLAKE3 (`dc_assets`) has the choice of CC0 1.0, Apache-2.0, or Apache-2.0 with t
 
 pugixml (`dc_exchange`) has the MIT licence. Keep its copyright notice with the program.
 
-OpenSSL 3 (`dc_backup`, only its crypto library) has the Apache-2.0 licence, which is compatible with GPL-3.0. Keep its licence and notices with the program.
+OpenSSL 3 (`dc_backup`, `dc_client`, `dc_net` and `dc_server`) has the Apache-2.0 licence, which is compatible with GPL-3.0. Keep its licence and notices with the program.
 
 zlib (`dc_db`, for the database archive) has the zlib licence. It has no conditions for a binary program; do not show a changed copy as the original.
 
@@ -47,6 +47,8 @@ libarchive (`dc_fs`, for the archive reader: ZIP, 7z, RAR, TAR and more) has the
 LZFSE (`dc_fs`, for LZFSE chunks of DMG images) has the BSD-3-Clause licence. Keep its copyright notice with the program. On macOS, the compression library of the system is used.
 
 libcurl (`dc_net`) has the curl licence, which is like the MIT licence. Keep its copyright notice with the program. libcurl uses a TLS library. The vcpkg port selects it for each platform; on Linux it is OpenSSL (Apache-2.0). Check the licence of the TLS library of each platform before the commercial release.
+
+Drogon (`dc_server`, `DC_WITH_SERVER`, OFF by default) has the MIT licence, and its network library Trantor has the BSD-3-Clause licence. Keep their copyright notices with the program. They use c-ares (MIT), JsonCpp (public domain or MIT), Brotli (MIT), zlib, OpenSSL (Apache-2.0) and, on Linux, libuuid (BSD-3-Clause).
 
 The data of the metadata services has its own terms. The AcoustID database (`dc_library`, `AcoustIdMirror`) has the CC BY-SA 3.0 licence, and its links to MusicBrainz IDs are CC0: name AcoustID where the program shows the data. The AcoustID logo (`dc_ui`, `acoustid_logo.cpp`) comes from the AcoustID server source, which has the MIT licence: keep its notice (`libs/ui/third_party/acoustid-logo/LICENSE`, also in the About box). The AcoustID web service is free for open-source programs; a commercial program can need a paid plan. Read its terms before the commercial release. MusicBrainz core data is CC0. The images of the Cover Art Archive belong to their owners. Discogs data comes under the API terms of Discogs. Read these terms before the commercial release.
 

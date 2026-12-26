@@ -13,15 +13,17 @@
 #include <deckcast/base/result.hpp>
 #include <deckcast/base/types.hpp>
 
+#include "stream.hpp"
+
 namespace dc::net::detail {
 
 /// One TCP connection, or one listening socket. It closes the socket when it is destroyed.
-class Socket {
+class Socket final : public Stream {
 public:
     /// Makes a closed socket.
     Socket() = default;
     /// Closes the socket.
-    ~Socket();
+    ~Socket() override;
     /// Takes the socket of other.
     Socket(Socket&& other) noexcept;
     /// Closes this socket and takes the socket of other.
@@ -42,17 +44,17 @@ public:
     [[nodiscard]] u16 port() const;
 
     /// Sends all the bytes.
-    [[nodiscard]] Result<void> send_all(std::span<const u8> data);
+    [[nodiscard]] Result<void> send_all(std::span<const u8> data) override;
 
     /// Waits up to timeout_ms for bytes and reads them into buffer. Gives 0 after the timeout.
     /// Gives an io error when the other side closed the connection.
-    [[nodiscard]] Result<usize> receive(std::span<u8> buffer, u32 timeout_ms);
+    [[nodiscard]] Result<usize> receive(std::span<u8> buffer, u32 timeout_ms) override;
 
     /// Tells if the socket is open.
-    [[nodiscard]] bool valid() const noexcept { return handle_ != invalid; }
+    [[nodiscard]] bool valid() const noexcept override { return handle_ != invalid; }
 
     /// Closes the socket.
-    void close() noexcept;
+    void close() noexcept override;
 
 private:
     /// The value of a closed socket.

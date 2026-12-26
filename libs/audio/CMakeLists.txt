@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
-# dc_audio: playback devices, the player and the mixer.
+# dc_audio: playback devices, capture devices, the player and the mixer.
 
 # miniaudio is third-party code: compile it alone, without the project warning flags.
 add_library(dc_miniaudio_impl OBJECT src/miniaudio_impl.cpp)
@@ -8,12 +8,17 @@ target_compile_features(dc_miniaudio_impl PRIVATE cxx_std_20)
 set_target_properties(dc_miniaudio_impl PROPERTIES POSITION_INDEPENDENT_CODE ON)
 
 set(audio_sources
+  src/device.cpp
   src/frame_reader.cpp
+  src/input.cpp
+  src/input_buffer.cpp
   src/mixer.cpp
   src/output.cpp
   src/player.cpp)
 set(audio_tests
   tests/frame_reader_test.cpp
+  tests/input_buffer_test.cpp
+  tests/input_test.cpp
   tests/mixer_test.cpp
   tests/output_test.cpp
   tests/player_test.cpp

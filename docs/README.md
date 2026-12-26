@@ -4,6 +4,7 @@
 | --- | --- |
 | [about.md](about.md) | The About box of the programs: the components, the licences and the notices, made at build time |
 | [app-icons.md](app-icons.md) | The app icons of the programs: the `.ico`, `.icns` and hicolor files, and `dc_add_app_icon` |
+| [file-types.md](file-types.md) | The file types of the programs: double click and "Open with" on Windows, macOS and Linux, and `dc_add_file_types` |
 | [architecture.md](architecture.md) | The libraries, their layers and the rules between them |
 | [kits.md](kits.md) | The kits: the groups of libraries, which kit can use which, and how the build checks it |
 | [benchmarks.md](benchmarks.md) | How to write, run and compare benchmarks |
@@ -39,7 +40,7 @@
 | [modules/formats.md](modules/formats.md) | The `dc_formats` library: WAV, AIFF, CUE sheets and M3U8 playlists |
 | [modules/library.md](modules/library.md) | The `dc_library` library: tracks, playlists, crates, cue points, beat grids, history and search |
 | [modules/exchange.md](modules/exchange.md) | The `dc_exchange` library: import and export of playlist files, rekordbox XML, Serato, SAM Broadcaster, Karma, Mp3tag and EAC |
-| [modules/broadcast.md](modules/broadcast.md) | The `dc_broadcast` library: the schedule, the clockwheels, the rundown and the as-run log of a station, which Air, Roll and Backline share |
+| [modules/broadcast.md](modules/broadcast.md) | The `dc_broadcast` library: the schedule, the clockwheels, the rundown, the as-run log, the alarms, the campaigns, the recordings, the messages, the scripts, the triggers, the broadcast delay, the guests, the emergency alerts, the captions, the advert markers and the reports of a station, which Air, Roll and Backline share |
 | [modules/broadcast_ui.md](modules/broadcast_ui.md) | The `dc_broadcast_ui` library: the rundown, the schedule, the day log and the clockwheels on the screen, which Air and Roll share |
 | [modules/venue.md](modules/venue.md) | The `dc_venue` library: the plan of a night in a venue and its singers, filler music and guest mode, which Floor and Vox share |
 | [modules/venue_ui.md](modules/venue_ui.md) | The `dc_venue_ui` library: the screens that Floor and Vox share. The first one is the page of the night |
@@ -55,6 +56,8 @@
 | [modules/object.md](modules/object.md) | The `dc_object` library: the S3 client (AWS Signature Version 4, objects, multipart uploads, lists, presigned URLs) and credential profiles |
 | [modules/ndi.md](modules/ndi.md) | The `dc_ndi` library: NDI senders, finders and receivers, the program output and input (audio, video and now playing), loaded at run time |
 | [modules/net.md](modules/net.md) | The `dc_net` library: HTTP with libcurl, rate limits, and metadata from MusicBrainz, the Cover Art Archive, Discogs and LRCLIB |
+| [modules/client.md](modules/client.md) | The `dc_client` library: the link of a program to a DeckCast server, its state, and the errors of the APIs |
+| [modules/server.md](modules/server.md) | The `dc_server` library: the web server of the programs with its routes, roles, tokens and settings |
 | [modules/testing.md](modules/testing.md) | The `dc_testing` helpers for tests |
 | [modules/ui.md](modules/ui.md) | The `dc_ui` toolkit: theme, text, widget tree, layout, input, focus, widgets and golden-image tests |
 | [modules/app.md](modules/app.md) | The `dc_app` library: the start of a program, commands with hot keys, menus, the main window and its pages, the movable panels and views, the settings window, and the screen lock |

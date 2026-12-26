@@ -13,7 +13,7 @@
 | `deckcast/fs_jobs/checksums.hpp` | `ChecksumKind`, `ChecksumKinds`, `ChecksumSet`, `digest_file`, `checksum_file_text` and `write_checksum_files` |
 | `deckcast/fs_jobs/usb_write.hpp` | `UsbWriteJob`, `write_usb_devices`, `inspect_usb_image` and the texts for images, drives and results |
 | `deckcast/fs_jobs/drive_image.hpp` | `DriveReadJob` and the names of the drive image formats |
-| `deckcast/fs_jobs/image_browse.hpp` | `ImageBrowser`, `open_image_browser`, `open_source_browser`, `open_disk_browser` and `safe_file_name` |
+| `deckcast/fs_jobs/image_browse.hpp` | `ImageBrowser`, `open_image_browser`, `open_source_browser`, `open_disk_browser`, `describe_volume` and `safe_file_name` |
 | `deckcast/fs_jobs/sample_bank_volume.hpp` | `SampleBankVolume` and `SampleFoldersVolume`: the sounds of sampler disks as WAV files |
 | `deckcast/fs_jobs/disc_user_source.hpp` | `DiscUserSource`: the user data of a disc image as 2048-byte blocks |
 
@@ -105,6 +105,7 @@ if (browser.ok()) {
 ```
 
 - On a disc with more than one session, the browser opens the last session that has a data track. `BrowseOptions::session` selects a different session.
+- When a session has more than one file system, `BrowseInfo::volumes` lists each one: ISO 9660, Rock Ridge, each Joliet descriptor, ISO 9660:1999, UDF, and HFS or HFS+. They are in the list also when they point to the same sectors. `BrowseOptions::volume` selects one by its number. `describe_volume()` gives its text for a list.
 - On a hard disk image, the browser opens the first partition that it can read. `BrowseInfo::partitions` lists all the partitions.
 - `extract()` changes the names that are not safe (`safe_file_name()`), so an image cannot write files outside the folder.
 - `find_recoverable()` finds deleted files, lost files and the files of earlier sessions. `extract_recovered()` writes them.

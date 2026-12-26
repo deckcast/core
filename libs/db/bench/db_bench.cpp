@@ -4,6 +4,7 @@
 #include <deckcast/db/changes.hpp>
 #include <deckcast/db/connection.hpp>
 #include <deckcast/db/migrate.hpp>
+#include <deckcast/db/pool.hpp>
 
 #include <benchmark/benchmark.h>
 
@@ -179,5 +180,15 @@ void BM_SplitStatements(benchmark::State& state) {
     state.SetBytesProcessed(state.iterations() * static_cast<s64>(script.size()));
 }
 BENCHMARK(BM_SplitStatements);
+
+/// Measures the lease of an idle connection, which a server does for each request.
+void BM_PoolLease(benchmark::State& state) {
+    const auto pool = std::move(dc::db::ConnectionPool::create(dc::db::Config{}, 1)).value();
+    for (auto _ : state) {
+        const auto lease = pool->acquire();
+        benchmark::DoNotOptimize(&lease);
+    }
+}
+BENCHMARK(BM_PoolLease);
 
 }  // namespace

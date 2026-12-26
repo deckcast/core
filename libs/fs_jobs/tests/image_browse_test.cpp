@@ -48,6 +48,7 @@
 #include "hfe_writer.hpp"
 #include "hfs_image.hpp"
 #include "hfsplus_image.hpp"
+#include "iso_builder.hpp"
 #include "squashfs_writer.hpp"
 #include "stuffit_writer.hpp"
 #include "test_dir.hpp"
@@ -276,6 +277,62 @@ TEST(ImageBrowser, OpensUdfOrIsoOfABridgeVolume) {
     auto iso = open_image_browser(dir.path() / "bridge.iso", prefer_iso);
     ASSERT_TRUE(iso.ok());
     EXPECT_EQ(iso.value()->info().file_system, BrowseFileSystem::joliet);
+
+    // The list has all three, and the numbers do not depend on the one that is open.
+    for (const auto* browser : {udf.value().get(), iso.value().get()}) {
+        const auto& volumes = browser->info().volumes;
+        ASSERT_EQ(volumes.size(), 3U);
+        EXPECT_EQ(volumes[0].file_system, BrowseFileSystem::iso9660);
+        EXPECT_EQ(volumes[1].file_system, BrowseFileSystem::joliet);
+        EXPECT_EQ(volumes[2].file_system, BrowseFileSystem::udf);
+        EXPECT_EQ(describe_volume(volumes[2]), "UDF");
+    }
+    EXPECT_EQ(udf.value()->info().volume, 3);
+    EXPECT_EQ(iso.value()->info().volume, 2);
+}
+
+/// A BIN/CUE image with ISO 9660, two Joliet descriptors and ISO 9660:1999 lists all four file systems and opens each
+/// one, although they point to the same sectors.
+TEST(ImageBrowser, ListsEachFileSystemOfADisc) {
+    TestDir dir;
+    test::write_file(dir.path() / "in.iso", fs::test::build_iso_with_four_trees());
+    ImageConvertSettings settings;
+    settings.input = dir.path() / "in.iso";
+    settings.output = dir.path() / "disc.cue";
+    settings.format = ImageOutput::bin_cue;
+    ASSERT_TRUE(ImageConvertJob(settings).run().ok());
+
+    auto first = open_image_browser(settings.output);
+    ASSERT_TRUE(first.ok()) << first.error().message;
+    EXPECT_EQ(first.value()->info().volume, 2);
+    const auto volumes = first.value()->info().volumes;
+    const std::vector<std::pair<std::string, std::string>> expected{
+        {"ISO 9660, descriptor in sector 16", "README.TXT"},
+        {"Joliet, level 3, descriptor in sector 17", "A long name of the file.txt"},
+        {"Joliet, level 1, descriptor in sector 18", "Readme.txt"},
+        {"ISO 9660:1999, descriptor in sector 19", "README.TXT"}};
+    ASSERT_EQ(volumes.size(), expected.size());
+    for (usize i = 0; i < expected.size(); ++i) {
+        SCOPED_TRACE(expected[i].first);
+        EXPECT_EQ(volumes[i].number, static_cast<int>(i) + 1);
+        EXPECT_EQ(describe_volume(volumes[i]), expected[i].first);
+        BrowseOptions options;
+        options.volume = volumes[i].number;
+        auto browser = open_image_browser(settings.output, options);
+        ASSERT_TRUE(browser.ok()) << browser.error().message;
+        EXPECT_EQ(browser.value()->info().volume, volumes[i].number);
+        EXPECT_EQ(browser.value()->info().file_system, volumes[i].file_system);
+        auto root = browser.value()->list("/");
+        ASSERT_TRUE(root.ok()) << root.error().message;
+        ASSERT_EQ(root.value().size(), 1U);
+        EXPECT_EQ(root.value()[0].name, expected[i].second);
+        std::vector<u8> data(5);
+        ASSERT_TRUE(browser.value()->read("/" + expected[i].second, 0, data).ok());
+        EXPECT_EQ(std::string(data.begin(), data.end()), "hello");
+    }
+    BrowseOptions missing;
+    missing.volume = 5;
+    EXPECT_EQ(open_image_browser(settings.output, missing).error().code, ErrorCode::not_found);
 }
 
 /// Gives the files of the HFS test volume: a folder with a text file, and a file in the root.
@@ -349,6 +406,8 @@ TEST(ImageBrowser, OpensTheHfsSideOfAHybridDisc) {
     EXPECT_EQ(mac.value()->info().file_system, BrowseFileSystem::hfs);
     EXPECT_EQ(mac.value()->info().label, "Mac Side");
     EXPECT_TRUE(mac.value()->info().has_iso);
+    EXPECT_EQ(mac.value()->info().volumes.size(), 3U);  // ISO 9660, Joliet and HFS.
+    EXPECT_EQ(mac.value()->info().volume, 3);
     ASSERT_TRUE(mac.value()->extract("/Read Me", dir.path() / "m").ok());
     EXPECT_EQ(read_file(dir.path() / "m" / "Read Me"), pattern(3000, 4));
 }

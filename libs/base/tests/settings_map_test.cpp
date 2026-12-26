@@ -7,6 +7,7 @@
 
 #include <limits>
 #include <string>
+#include <utility>
 
 namespace dc {
 namespace {
@@ -110,6 +111,39 @@ TEST(SettingsMap, KeepsOtherKeysAndResets) {
     EXPECT_EQ(v.curve, Curve::smooth);
     ASSERT_EQ(map.keys().size(), 7U);
     EXPECT_EQ(map.keys()[1], "read.offset");
+}
+
+/// Checks that a correct file has no mistake, and that a missing key is correct.
+TEST(SettingsMap, CheckAcceptsCorrectSettings) {
+    Values v;
+    const auto map = v.map();
+    Settings file;
+    EXPECT_TRUE(map.check(file).ok());
+    map.save(file);
+    const auto checked = map.check(file);
+    EXPECT_TRUE(checked.ok()) << checked.error().message;
+}
+
+/// Checks that each kind of mistake gives the key and the permitted values.
+TEST(SettingsMap, CheckFindsMistakes) {
+    const std::pair<const char*, const char*> cases[] = {
+        {R"({"onlin": true})", "The setting \"onlin\" is not known."},
+        {R"({"read": {"ofset": 1}})", "The setting \"read.ofset\" is not known."},
+        {R"({"read.offset": 1})", "The setting \"read.offset\" is not known."},
+        {R"({"online": 1})", "The setting \"online\" must be true or false."},
+        {R"({"read": {"offset": 6000}})", "The setting \"read.offset\" must be a whole number from -5880 to 5880."},
+        {R"({"read": {"offset": 1.5}})", "The setting \"read.offset\" must be a whole number from -5880 to 5880."},
+        {R"({"kinds": -1})", "The setting \"kinds\" must be a whole number."},
+        {R"({"name": 5})", "The setting \"name\" must be a text."},
+        {R"({"curve": "round"})", R"(The setting "curve" must be one of: "cut" "linear" "smooth".)"},
+    };
+    for (const auto& [text, message] : cases) {
+        Values v;
+        const auto checked = v.map().check(Settings::parse(text).value());
+        ASSERT_FALSE(checked.ok()) << text;
+        EXPECT_EQ(checked.error().code, ErrorCode::invalid_argument);
+        EXPECT_EQ(checked.error().message, message);
+    }
 }
 
 }  // namespace

@@ -14,6 +14,7 @@
 #include <vector>
 
 #include "socket.hpp"
+#include "tls.hpp"
 #include "websocket_frame.hpp"
 
 namespace dc::net {
@@ -24,6 +25,7 @@ using detail::Frame;
 using detail::FrameReader;
 using detail::Opcode;
 using detail::Socket;
+using detail::Stream;
 
 /// The longest handshake response that the client reads.
 constexpr usize max_handshake = 16384;
@@ -48,26 +50,27 @@ std::optional<std::string> header_value(std::string_view response, std::string_v
     return std::nullopt;
 }
 
-/// A WebSocket client over a socket.
-class SocketWebSocket final : public WebSocket {
+/// A WebSocket client over a connection.
+class StreamWebSocket final : public WebSocket {
 public:
-    /// Takes the connected socket and the bytes after the handshake.
-    SocketWebSocket(Socket socket, std::vector<u8> rest) : socket_(std::move(socket)), random_(std::random_device{}()) {
+    /// Takes the connection, the key of the server and the bytes after the handshake.
+    StreamWebSocket(std::unique_ptr<Stream> stream, std::string server_key, const std::vector<u8>& rest)
+        : stream_(std::move(stream)), server_key_(std::move(server_key)), random_(std::random_device{}()) {
         reader_.feed(rest);
     }
 
     /// Closes the connection.
-    ~SocketWebSocket() override { close(1001); }
+    ~StreamWebSocket() override { close(1001); }
 
-    SocketWebSocket(const SocketWebSocket&) = delete;
-    SocketWebSocket& operator=(const SocketWebSocket&) = delete;
+    StreamWebSocket(const StreamWebSocket&) = delete;
+    StreamWebSocket& operator=(const StreamWebSocket&) = delete;
 
     /// Sends one text message in one masked frame.
     Result<void> send_text(std::string_view text) override {
-        if (!socket_.valid()) {
+        if (!stream_->valid()) {
             return Error{ErrorCode::io, "The WebSocket connection is closed."};
         }
-        return socket_.send_all(detail::encode_text(text, mask()));
+        return stream_->send_all(detail::encode_text(text, mask()));
     }
 
     /// Waits for one message.
@@ -75,7 +78,7 @@ public:
         const auto deadline = std::chrono::steady_clock::now() + std::chrono::milliseconds(timeout_ms);
         std::array<u8, 8192> buffer{};
         while (true) {
-            if (!socket_.valid()) {
+            if (!stream_->valid()) {
                 return Error{ErrorCode::io, "The WebSocket connection is closed."};
             }
             auto frame = reader_.next();
@@ -96,9 +99,9 @@ public:
             const auto left =
                 std::chrono::duration_cast<std::chrono::milliseconds>(deadline - std::chrono::steady_clock::now());
             const u32 wait = left.count() > 0 ? static_cast<u32>(left.count()) : 0;
-            auto read = socket_.receive(buffer, wait);
+            auto read = stream_->receive(buffer, wait);
             if (!read) {
-                socket_.close();
+                stream_->close();
                 return read.error();
             }
             if (read.value() == 0) {
@@ -110,23 +113,26 @@ public:
 
     /// Sends a close frame and closes the socket.
     void close(u16 code) override {
-        if (!socket_.valid()) {
+        if (!stream_->valid()) {
             return;
         }
         const auto payload = detail::close_payload(code, "");
-        (void)socket_.send_all(detail::encode_frame(Opcode::close, payload, true, mask()));
-        socket_.close();
+        (void)stream_->send_all(detail::encode_frame(Opcode::close, payload, true, mask()));
+        stream_->close();
     }
 
     /// Gives the close code of the other side.
     u16 close_code() const noexcept override { return close_code_; }
+
+    /// Gives the fingerprint of the key of the server.
+    std::string server_key() const override { return server_key_; }
 
 private:
     /// Handles one frame. Gives a message when one is complete.
     Result<std::optional<std::string>> handle(Frame frame) {
         switch (frame.opcode) {
             case Opcode::ping:
-                if (auto sent = socket_.send_all(detail::encode_frame(Opcode::pong, frame.payload, true, mask()));
+                if (auto sent = stream_->send_all(detail::encode_frame(Opcode::pong, frame.payload, true, mask()));
                     !sent) {
                     return sent.error();
                 }
@@ -179,7 +185,8 @@ private:
                 static_cast<u8>(value >> 24)};
     }
 
-    Socket socket_;
+    std::unique_ptr<Stream> stream_;
+    std::string server_key_;
     FrameReader reader_;
     std::mt19937 random_;
     std::string message_;
@@ -195,6 +202,18 @@ Result<std::unique_ptr<WebSocket>> connect_websocket(const WebSocketOptions& opt
     auto socket = Socket::connect(options.host, options.port, options.timeout_ms);
     if (!socket) {
         return socket.error();
+    }
+    std::unique_ptr<Stream> stream;
+    std::string server_key;
+    if (options.tls.enabled) {
+        auto tls = detail::start_tls(std::move(socket).value(), options.host, options.tls, options.timeout_ms);
+        if (!tls) {
+            return tls.error();
+        }
+        stream = std::move(tls.value().stream);
+        server_key = std::move(tls.value().server_key);
+    } else {
+        stream = std::make_unique<Socket>(std::move(socket).value());
     }
     std::random_device random;
     std::array<u8, 16> nonce{};
@@ -214,9 +233,15 @@ Result<std::unique_ptr<WebSocket>> connect_websocket(const WebSocketOptions& opt
     if (!options.protocol.empty()) {
         request += "Sec-WebSocket-Protocol: " + options.protocol + "\r\n";
     }
+    for (const auto& [name, value] : options.headers) {
+        if ((name + value).find_first_of("\r\n") != std::string::npos) {
+            return Error{ErrorCode::invalid_argument, "A header of the WebSocket request is not correct."};
+        }
+        request += name + ": " + value + "\r\n";
+    }
     request += "\r\n";
     const auto* bytes = reinterpret_cast<const u8*>(request.data());
-    if (auto sent = socket.value().send_all(std::span<const u8>(bytes, request.size())); !sent) {
+    if (auto sent = stream->send_all(std::span<const u8>(bytes, request.size())); !sent) {
         return sent.error();
     }
 
@@ -229,7 +254,7 @@ Result<std::unique_ptr<WebSocket>> connect_websocket(const WebSocketOptions& opt
         if (left.count() <= 0) {
             return Error{ErrorCode::io, "The WebSocket handshake timed out."};
         }
-        auto read = socket.value().receive(buffer, static_cast<u32>(left.count()));
+        auto read = stream->receive(buffer, static_cast<u32>(left.count()));
         if (!read) {
             return read.error();
         }
@@ -257,8 +282,8 @@ Result<std::unique_ptr<WebSocket>> connect_websocket(const WebSocketOptions& opt
                          "The server does not speak the WebSocket protocol " + options.protocol + "."};
         }
     }
-    std::vector<u8> rest(response.begin() + static_cast<ssize>(end + 4), response.end());
-    return std::unique_ptr<WebSocket>(new SocketWebSocket(std::move(socket).value(), std::move(rest)));
+    const std::vector<u8> rest(response.begin() + static_cast<ssize>(end + 4), response.end());
+    return std::unique_ptr<WebSocket>(new StreamWebSocket(std::move(stream), std::move(server_key), rest));
 }
 
 }  // namespace dc::net

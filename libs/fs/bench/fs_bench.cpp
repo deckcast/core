@@ -45,6 +45,7 @@
 #include <deckcast/fs/removable_drive.hpp>
 #include <deckcast/fs/sacd.hpp>
 #include <deckcast/fs/scp.hpp>
+#include <deckcast/fs/scrambled_image.hpp>
 #include <deckcast/fs/session_scan.hpp>
 #include <deckcast/fs/udf_reader.hpp>
 #include <deckcast/fs/volume_check.hpp>
@@ -2729,6 +2730,59 @@ void BM_OpenScannedImage(benchmark::State& state) {
     std::filesystem::remove_all(folder, ignored);
 }
 BENCHMARK(BM_OpenScannedImage)->Unit(benchmark::kMillisecond);
+
+/// Applies the scrambler to one sector: the work for each data sector of a scrambled dump.
+void BM_ScrambleCdSector(benchmark::State& state) {
+    std::array<u8, dc::fs::kRawSectorBytes> raw{};
+    for (auto _ : state) {
+        dc::fs::scramble_cd_sector(raw);
+        benchmark::DoNotOptimize(raw.data());
+        benchmark::ClobberMemory();
+    }
+    state.SetBytesProcessed(state.iterations() * dc::fs::kRawSectorBytes);
+}
+BENCHMARK(BM_ScrambleCdSector);
+
+/// Makes a scrambled dump of 20000 Mode 1 sectors in a folder: a .scm file without companions.
+std::filesystem::path make_scrambled_dump(const std::filesystem::path& folder) {
+    std::filesystem::create_directories(folder);
+    auto bytes = raw_data_sectors(20000, dc::fs::kRawSectorBytes);
+    for (usize at = 0; at < bytes.size(); at += dc::fs::kRawSectorBytes) {
+        dc::fs::scramble_cd_sector(std::span<u8, dc::fs::kRawSectorBytes>(&bytes[at], dc::fs::kRawSectorBytes));
+    }
+    std::ofstream out(folder / "disc.scm", std::ios::binary | std::ios::trunc);
+    out.write(reinterpret_cast<const char*>(bytes.data()), static_cast<std::streamsize>(bytes.size()));
+    return folder / "disc.scm";
+}
+
+/// Opens a scrambled dump without a TOC (the full scan of the headers), and reads all its sectors.
+void BM_ScrambledImage(benchmark::State& state) {
+    const auto folder = std::filesystem::temp_directory_path() / "dc_bench_scrambled";
+    const auto file = make_scrambled_dump(folder);
+    std::vector<u8> out(usize{64} * dc::fs::kRawSectorBytes);
+    dc::s64 bytes = 0;
+    for (auto _ : state) {
+        auto image = dc::fs::open_scrambled_image(file);
+        if (!image.ok()) {
+            state.SkipWithError("The open failed");
+            break;
+        }
+        if (state.range(0) != 0) {
+            for (dc::s32 lba = 0; lba + 64 <= image.value()->layout().end(); lba += 64) {
+                if (!image.value()->read_raw(lba, 64, out).ok()) {
+                    state.SkipWithError("The read failed");
+                    break;
+                }
+            }
+        }
+        benchmark::DoNotOptimize(out.data());
+        bytes += dc::s64{20000} * dc::fs::kRawSectorBytes;
+    }
+    state.SetBytesProcessed(bytes);
+    std::error_code ignored;
+    std::filesystem::remove_all(folder, ignored);
+}
+BENCHMARK(BM_ScrambledImage)->ArgName("read")->Arg(0)->Arg(1)->Unit(benchmark::kMillisecond);
 
 /// Opens the BlindWrite vector with two sessions: the search of the descriptor for its data blocks and sessions.
 void BM_OpenBlindWrite(benchmark::State& state) {

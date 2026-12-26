@@ -2,7 +2,7 @@
 // Copyright (C) 2026 The DeckCast authors
 #include <deckcast/broadcast/local_plan_store.hpp>
 
-#include "schema.hpp"
+#include "open_store.hpp"
 
 #include <deckcast/db/read_rows.hpp>
 
@@ -131,17 +131,13 @@ ShowChange read_change(const db::Statement& s) {
 
 /// Opens the connection, then the store.
 Result<std::unique_ptr<LocalPlanStore>> LocalPlanStore::open(const db::Config& config, std::string_view origin) {
-    auto connection = db::Connection::open(config);
-    if (!connection) {
-        return connection.error();
-    }
-    return open(std::move(connection).value(), origin);
+    return detail::open_store<LocalPlanStore>(config, origin);
 }
 
 /// Runs the migrations of the module "broadcast" and opens the change log.
 Result<std::unique_ptr<LocalPlanStore>> LocalPlanStore::open(std::unique_ptr<db::Connection> connection,
                                                              std::string_view origin) {
-    const auto steps = connection ? detail::schema_of(connection->backend()) : std::span<const db::Migration>{};
+    const auto steps = detail::schema_for(connection);
     auto opened = open_tracked(std::move(connection), module, steps, origin);
     if (!opened) {
         return opened.error();

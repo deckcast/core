@@ -95,6 +95,9 @@ struct CurlClientOptions {
     std::string ca_bundle;       ///< A CA certificate file. Empty uses the default of libcurl.
     int max_redirects{5};        ///< The most redirects to follow.
     usize max_body{64U << 20U};  ///< The largest response body, in bytes. A larger body fails with io.
+    /// The fingerprint of the key of the server, as in TlsOptions::pinned_key. When it has a value, an encrypted
+    /// connection accepts only this server.
+    std::string pinned_key{};
 };
 
 /// Makes an HTTP client that uses libcurl. One client sends one request at a time; requests from

@@ -14,6 +14,7 @@
 #include <memory>
 #include <string>
 #include <string_view>
+#include <vector>
 
 namespace dc {
 
@@ -52,6 +53,9 @@ public:
 
     /// Tells if a value exists at the key.
     [[nodiscard]] bool contains(std::string_view key) const;
+
+    /// Gives the dotted keys of all the values, in alphabetic order. An empty object counts as a value.
+    [[nodiscard]] std::vector<std::string> keys() const;
 
     /// Gives the Boolean value at the key, or the fallback when it is missing or of a different type.
     [[nodiscard]] bool get_bool(std::string_view key, bool fallback) const;

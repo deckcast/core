@@ -25,6 +25,7 @@
 #include <mutex>
 #include <optional>
 #include <string>
+#include <utility>
 #include <vector>
 
 using dc::f32;
@@ -49,6 +50,29 @@ class CocoaWindow;
 /// The delegate of a DeckCast window. It sends the close, resize and scale events to its CocoaWindow.
 @interface DCWindowDelegate : NSObject <NSWindowDelegate>
 @property(nonatomic, assign) dc::ui::detail::CocoaWindow* owner;
+@end
+
+/// The delegate of the application. It gives the files that macOS asks the program to open to its platform.
+@interface DCAppDelegate : NSObject <NSApplicationDelegate>
+@property(nonatomic, assign) dc::ui::detail::Platform* platform;
+@end
+
+@implementation DCAppDelegate
+
+/// Runs for a double click in the Finder, "Open with", and a drop on the Dock icon.
+- (void)application:(NSApplication*)application openURLs:(NSArray<NSURL*>*)urls {
+    (void)application;
+    std::vector<std::filesystem::path> files;
+    for (NSURL* url in urls) {
+        if (url.fileURL) {
+            files.emplace_back(url.fileSystemRepresentation);
+        }
+    }
+    if (self.platform != nullptr && !files.empty()) {
+        self.platform->report_open_files(std::move(files));
+    }
+}
+
 @end
 
 /// The observer of the appearance of the app: it reports each change to its platform.
@@ -549,6 +573,12 @@ public:
         @autoreleasepool {
             [NSApplication sharedApplication];
             [NSApp setActivationPolicy:NSApplicationActivationPolicyRegular];
+            // The program reads its command line. Without this, macOS also opens each argument as a file.
+            [[NSUserDefaults standardUserDefaults] registerDefaults:@{@"NSTreatUnknownArgumentsAsOpen" : @"NO"}];
+            // The files of the start come during finishLaunching, so the delegate must be there before.
+            delegate_ = [[DCAppDelegate alloc] init];
+            delegate_.platform = this;
+            NSApp.delegate = delegate_;
             if (!NSApp.running) {
                 [NSApp finishLaunching];
             }
@@ -558,8 +588,10 @@ public:
         }
     }
 
-    /// Stops the reports of the appearance.
+    /// Stops the reports of the appearance and of the files.
     ~CocoaPlatform() override {
+        NSApp.delegate = nil;
+        delegate_.platform = nullptr;
         observer_.platform = nullptr;
         [NSApp removeObserver:observer_ forKeyPath:@"effectiveAppearance"];
     }
@@ -650,6 +682,7 @@ public:
 
 private:
     DCAppearanceObserver* observer_ = nil;
+    DCAppDelegate* delegate_ = nil;  ///< NSApplication does not keep its delegate.
 };
 
 /// Starts the Cocoa application.

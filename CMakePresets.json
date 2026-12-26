@@ -184,7 +184,8 @@
       "cacheVariables": {
         "CMAKE_BUILD_TYPE": "Release",
         "DC_BUILD_TESTS": "OFF",
-        "DC_BUILD_EXAMPLES": "OFF"
+        "DC_BUILD_EXAMPLES": "OFF",
+        "DC_WITH_SERVER": "ON"
       }
     }
   ],

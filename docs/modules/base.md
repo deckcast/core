@@ -10,6 +10,7 @@
 | `deckcast/base/result.hpp` | `dc::Error`, `dc::ErrorCode`, `dc::Result<T>`, `dc::fail()` |
 | `deckcast/base/log.hpp` | `dc::log`: a thread-safe log with levels and a replaceable sink |
 | `deckcast/base/ring_buffer.hpp` | `dc::RingBuffer<T>`: a lock-free queue for one producer thread and one consumer thread |
+| `deckcast/base/object_pool.hpp` | `dc::ObjectPool`: lends objects to threads, for example database connections |
 | `deckcast/base/thread_pool.hpp` | `dc::ThreadPool`: worker threads for background jobs |
 | `deckcast/base/background_worker.hpp` | `dc::BackgroundWorker`: a mixin that gives an object one worker thread, a cancel flag and a wait for the user. The pages of the programs use it |
 | `deckcast/base/path.hpp` | Conversion between UTF-8 text and `std::filesystem::path`, and `dc::lower_extension()`: the extension of a file in lower case, with its dot |
@@ -30,7 +31,12 @@
 | `deckcast/base/mpeg_time.hpp` | `dc::mpeg`: reads and writes of the 33-bit time stamps (PTS and DTS) of MPEG streams (`get_pts` and `put_pts`) |
 | `deckcast/base/text.hpp` | `dc::text`: UTF-8 and UTF-16 conversion (`utf16_to_utf8`, `utf16_bytes_to_utf8`, `utf8_to_utf16`, `utf8_to_utf16le` and the others), ASCII case (`ascii_lower`, `ascii_upper`, `same_name_ascii`), `trim()`, `hex_digit_value()`, and `xml_escape()` and `xml_unescape()`. All the libraries use these and do not make their own copies |
 | `deckcast/base/text_format.hpp` | `dc::format_size()` ("4.2 MB", or "1.5 MiB" with `SizeUnits::binary`) and `dc::format_duration()` ("3:07"). All the libraries and programs use these and do not make their own copies |
-| `deckcast/base/process.hpp` | `dc::run_process()`, `dc::ProcessResult` and `dc::ProcessRunner`: run a program of the system with input, and get its exit code and its output in UTF-8. `dc::process_is_elevated()` tells if the process has administrator rights, and `dc::restart_elevated()` starts the program again with the UAC prompt (Windows only). `dc_fs` uses it for chkdsk, diskpart, reg, pkexec and udevadm. Tests give a fake `ProcessRunner` |
+| `deckcast/base/csv.hpp` | `dc::csv_field()`: one field of a CSV file, with quotes when they are necessary. All the libraries use it and do not make their own copies |
+| `deckcast/base/report.hpp` | `dc::Report`: a table with a title and totals. `dc::ReportWriter`: the base class of `dc::CsvReportWriter` and `dc::PdfReportWriter`. See [Reports](#reports) |
+| `deckcast/base/latin_text.hpp` | `dc::text::to_ascii()` and `dc::text::to_cp1252()`: UTF-8 text for old file formats. A letter loses its accent when the format cannot show it |
+| `deckcast/base/process.hpp` | `dc::run_process()`, `dc::ProcessResult` and `dc::ProcessRunner`: run a program of the system with input, and get its exit code and its output in UTF-8. `dc::process_is_elevated()` tells if the process has administrator rights, and `dc::restart_elevated()` starts the program again with the UAC prompt (Windows only). `dc::current_program()` gives the file of the running program. `dc::shell_quote()` and `dc::desktop_exec_quote()` quote an argument for `sh` and for the `Exec` line of a `.desktop` file. `dc_fs` uses it for chkdsk, diskpart, reg, pkexec and udevadm. Tests give a fake `ProcessRunner` |
+| `deckcast/base/file_types.hpp` | `dc::FileTypeSet`: the file types that a program opens. `dc::install_file_types()`, `dc::remove_file_types()` and `dc::file_types_installed()` register them for the user. See [file-types.md](../file-types.md) |
+| `deckcast/base/registry.hpp` | Reads and writes of the registry of the user on Windows: `dc::write_user_registry()`, `dc::remove_user_registry_key()`, `dc::remove_user_registry_value()`, `dc::user_registry_key_exists()` and `dc::registry_class_default()`. On other systems the writes fail with `ErrorCode::unsupported` |
 | `deckcast/base/clock.hpp` | `dc::monotonic_ns()`: a monotonic clock |
 | `deckcast/base/types.hpp` | The short number types `dc::s8` to `dc::s64`, `dc::u8` to `dc::u64`, `dc::usize`, `dc::ssize`, `dc::f32` and `dc::f64` |
 | `deckcast/base/file_bytes.hpp` | `dc::read_file_bytes()`, `dc::ReadFileOptions` and `dc::SharedBytes`: read a whole file into memory, with a size limit, progress and a cancel flag. `dc::read_whole_file()` and `dc::read_text_file()` read a small file with one read, and `dc::write_file_atomic()` writes a file through a temporary file and a rename. The libraries use these for their project, settings and data files. See [specs/removable-drives.md](../specs/removable-drives.md) |
@@ -89,7 +95,7 @@ These parts are safe on the audio thread:
 Do not use these parts on the audio thread, because they lock or allocate:
 
 - `dc::log`
-- `dc::ThreadPool::submit`
+- `dc::ThreadPool::submit` and `dc::ObjectPool`
 - `dc::Settings`
 - `dc::list_drives()` and `dc::DriveWatcher`
 
@@ -155,6 +161,27 @@ map.load(file);
 
 The value of a variable when you bind it is its default. A missing value, a value of a different type, a value outside the range and an unknown name give the default. `save()` does not change the keys that the map does not have. The variables must live longer than the map.
 
+`load()` ignores mistakes, which is correct for settings that a window writes. A person writes the settings file of a server, so a mistake must not stay unseen. Call `check()` before `load()`. It gives an error for a key that the map does not have, for a value of a different type and for a value outside the range:
+
+```
+The setting "port" must be a whole number from 1 to 65535.
+```
+
+## Object pool
+
+`dc::ObjectPool<T>` opens objects when they are necessary, up to a maximum, and lends them to threads. The database connections of `dc_db` use it.
+
+```cpp
+dc::ObjectPool<Store>::Options options;
+options.open = [] { return Store::open(); };          // Gives Result<std::unique_ptr<Store>>.
+options.on_return = [](Store& store) { store.reset(); };
+options.busy_message = "No store became free before the timeout.";
+auto pool = dc::ObjectPool<Store>::create(std::move(options), 8);
+auto lease = pool.value()->acquire(std::chrono::seconds(5));
+```
+
+A wait that ends at the timeout gives `conflict`. An object that cannot open does not use a place in the pool. Destroy the leases before the pool.
+
 ## Folders
 
 All DeckCast programs use the same folders. Thus they can share files, for example the database profile (see [db.md](db.md#shared-database)). The functions do not make the folders.
@@ -171,7 +198,23 @@ A function gives an empty path when the folder is not known, for example when `H
 
 `list_drives()` gives the volumes that the computer has mounted: local disks, USB drives and memory cards. `DriveWatcher` reads the list at an interval and calls the program when a drive is connected or removed. `drive_of(drives, path)` gives the drive of a file, for example to tell if a track is on a removable drive. The use in a DJ set is in [specs/removable-drives.md](../specs/removable-drives.md).
 
+## Reports
+
+A library puts its data in a `dc::Report`: a title, facts, columns, rows and totals, all as UTF-8 text. The program selects the writer:
+
+- `CsvReportWriter` writes the column titles and the rows for other programs. The file does not have the facts and the totals, because they are not rows. The separator is "," or a different character.
+- `PdfReportWriter` writes pages in landscape format, on A4 or Letter paper, for people. Each page has the column titles.
+
+The PDF file uses the standard fonts Helvetica and Helvetica Bold, so it has no font data. These fonts have only the letters of Western Europe. For a different letter, the file has the letter without its accent or a "?". The last page then tells how many characters are not correct. The CSV file always has the full text.
+
+`ReportWriter::save()` replaces the file only when all its bytes are on the disk.
+
+A new format is a new class that derives from `ReportWriter`.
+
 ## Tests and benchmarks
+
+- `report_test.cpp`: the CSV quotes, the letters, the lines of the CSV file, and the pages and the object table of the PDF file.
+- `BM_WriteReport`: write a report with 15,000 rows and 8 columns (11 ms for CSV, 58 ms for PDF, on one x86-64 cloud CPU).
 
 - `drives_test.cpp`: the mount table parser, the path compare, the list compare, and a watcher that gives an insertion and a removal and keeps its list when a read fails.
 - `BM_ParseMountinfo`: parse a Linux mount table with 60 mounts, as the drive watcher does at each read.

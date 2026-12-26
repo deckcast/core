@@ -107,6 +107,23 @@ std::pair<std::string, bool> partition_file_system(fs::BlockSource& part) {
     return {"", false};
 }
 
+/// Gives the entry of the list of file systems for a folder tree of an ISO 9660 volume.
+BrowseVolume iso_volume_entry(const fs::IsoTree& tree) {
+    BrowseVolume out;
+    out.descriptor = tree.descriptor;
+    switch (tree.kind) {
+        case fs::IsoTreeKind::iso9660: break;
+        case fs::IsoTreeKind::rock_ridge: out.file_system = BrowseFileSystem::rock_ridge; break;
+        case fs::IsoTreeKind::joliet:
+            out.file_system = BrowseFileSystem::joliet;
+            out.detail = "level " + std::to_string(tree.joliet_level);
+            break;
+        case fs::IsoTreeKind::enhanced: out.file_system = BrowseFileSystem::iso1999; break;
+        case fs::IsoTreeKind::supplementary: out.detail = "supplementary"; break;
+    }
+    return out;
+}
+
 /// Tells if the name of a file says that it is a TAR archive in a compressed file, which the browser opens as an
 /// archive and not as a compressed disc image.
 bool compressed_tar_name(const std::filesystem::path& file) {
@@ -304,41 +321,23 @@ Result<void> ImageBrowser::open_hfs_volume() {
     return {};
 }
 
-/// Opens UDF when the track starts at sector 0 and has it, else ISO 9660 of the session, else HFS. HFS comes first
-/// when the options prefer it.
+/// Lists the file systems of the track: each folder tree of the ISO 9660 volume of the session, then UDF and HFS when
+/// the track starts at sector 0. Then it opens the one of the options. Without one, HFS comes first when the options
+/// prefer it, then UDF, then the ISO 9660 tree with the most complete names, then HFS.
 Result<void> ImageBrowser::open_volume(u64 start, const BrowseOptions& options) {
     auto& source = *source_;
     // UDF and HFS are at the start of the disc. ISO 9660 of a later session starts at its first data track.
     const bool udf_here = start == 0 && fs::has_udf(source);
     fs::IsoOptions iso_options;
     iso_options.session_start = start;
-    auto iso = fs::open_iso9660(source, iso_options);
-    info_.has_iso = iso.ok();
+    const auto iso = fs::open_iso9660(source, iso_options);
     // HFS+ in a partition of a hybrid disc counts here too. Without ISO 9660, open_disk_volume() lists the partitions.
     const bool hfs_here = start == 0 && (fs::has_hfs(source) || hfsplus_at_start(source) ||
                                          ((iso.ok() || udf_here) && fs::has_hfsplus(source)));
+    info_.has_iso = iso.ok();
     info_.has_udf = udf_here;
     info_.has_hfs = hfs_here;
-    if (hfs_here && (options.prefer_hfs || (!iso.ok() && !udf_here))) {
-        auto opened = open_hfs_volume();
-        if (opened.ok() || (!iso.ok() && !udf_here)) {
-            return opened;
-        }
-    }
-    if (udf_here && (!options.prefer_iso || !iso.ok())) {
-        auto udf = fs::open_udf(source);
-        if (udf.ok()) {
-            info_.file_system = BrowseFileSystem::udf;
-            info_.label = udf.value().info().label;
-            info_.blocks = source.block_count();
-            volume_ = detail::own(std::move(udf.value()));
-            return {};
-        }
-        if (!iso.ok()) {
-            return udf.error();
-        }
-    }
-    if (!iso.ok()) {
+    if (!iso.ok() && !udf_here && !hfs_here) {
         const Error why{ErrorCode::unsupported,
                         "Track " + std::to_string(info_.track) +
                             " has no file system that can be read here (ISO 9660, Joliet, Rock Ridge, "
@@ -347,13 +346,78 @@ Result<void> ImageBrowser::open_volume(u64 start, const BrowseOptions& options) 
         // A hard disk image has a partition table or one FAT volume at its start, not a disc file system.
         return start == 0 ? open_disk_volume(options, why) : Result<void>(why);
     }
-    const auto& vi = iso.value().info();
-    info_.file_system = vi.rock_ridge ? BrowseFileSystem::rock_ridge
-                        : vi.joliet   ? BrowseFileSystem::joliet
-                                      : BrowseFileSystem::iso9660;
-    info_.label = vi.label;
-    info_.blocks = vi.block_count;
-    volume_ = detail::own(std::move(iso.value()));
+
+    /// Adds a file system to the list and gives its number.
+    const auto add = [this](BrowseVolume volume) {
+        volume.number = static_cast<int>(info_.volumes.size()) + 1;
+        info_.volumes.push_back(std::move(volume));
+        return info_.volumes.back().number;
+    };
+    // The numbers in the order in which the browser tries them.
+    std::vector<int> order;
+    if (iso.ok()) {
+        for (const auto& tree : iso.value().info().trees) {
+            add(iso_volume_entry(tree));
+        }
+        order.push_back(static_cast<int>(iso.value().info().tree) + 1);
+    }
+    if (udf_here) {
+        const int number = add({0, BrowseFileSystem::udf, {}, 0});
+        order.insert(options.prefer_iso ? order.end() : order.begin(), number);
+    }
+    if (hfs_here) {
+        const int number = add({0, fs::has_hfsplus(source) ? BrowseFileSystem::hfsplus : BrowseFileSystem::hfs, {}, 0});
+        order.insert(options.prefer_hfs ? order.begin() : order.end(), number);
+    }
+    if (options.volume) {
+        if (*options.volume < 1 || *options.volume > static_cast<int>(info_.volumes.size())) {
+            return fail(ErrorCode::not_found, "The disc has no file system " + std::to_string(*options.volume));
+        }
+        order = {*options.volume};
+    }
+    // A damaged file system does not hide the others. The error is the one of the first choice.
+    std::optional<Error> first_error;
+    for (const int number : order) {
+        auto opened = open_listed_volume(start, info_.volumes[static_cast<usize>(number) - 1]);
+        if (opened.ok()) {
+            info_.volume = number;
+            return {};
+        }
+        if (!first_error) {
+            first_error = opened.error();
+        }
+    }
+    return *first_error;
+}
+
+/// Opens UDF, HFS or HFS+, or the folder tree of an ISO 9660 volume. The ISO 9660 trees are at the start of the list,
+/// in the order of the reader.
+Result<void> ImageBrowser::open_listed_volume(u64 start, const BrowseVolume& volume) {
+    auto& source = *source_;
+    if (volume.file_system == BrowseFileSystem::hfs || volume.file_system == BrowseFileSystem::hfsplus) {
+        return open_hfs_volume();
+    }
+    if (volume.file_system == BrowseFileSystem::udf) {
+        auto udf = fs::open_udf(source);
+        if (!udf.ok()) {
+            return udf.error();
+        }
+        info_.label = udf.value().info().label;
+        info_.blocks = source.block_count();
+        volume_ = detail::own(std::move(udf.value()));
+    } else {
+        fs::IsoOptions options;
+        options.session_start = start;
+        options.tree = static_cast<usize>(volume.number) - 1;
+        auto iso = fs::open_iso9660(source, options);
+        if (!iso.ok()) {
+            return iso.error();
+        }
+        info_.label = iso.value().info().label;
+        info_.blocks = iso.value().info().block_count;
+        volume_ = detail::own(std::move(iso.value()));
+    }
+    info_.file_system = volume.file_system;
     return {};
 }
 

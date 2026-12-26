@@ -16,6 +16,7 @@
 | `deckcast/dsp/linear_phase.hpp` | `design_linear_phase_fir`, `linear_phase_taps_for`, `FirConvolver` and `filter_linear_phase` |
 | `deckcast/dsp/denormal.hpp` | `DenormalGuard`: flushes denormal floats to zero on the current thread |
 | `deckcast/dsp/dynamics.hpp` | `Compressor`, `ThreeBandCrossover`, `MultibandCompressor` and `Limiter`, for mastering |
+| `deckcast/dsp/stretch_delay.hpp` | `StretchDelay`: a delay that becomes longer or shorter without a change of the pitch |
 | `deckcast/dsp/dsd.hpp` | `DsdToPcm` (DSD to PCM conversion), `PcmToDsd` and `PcmToDsdOptions` (PCM to DSD conversion), `dop_pack` and `dop_unpack` |
 | `deckcast/dsp/dsd_edit.hpp` | `process_dsd_region`, `apply_dsd_gain` and `apply_dsd_fade` (DSD edits through DXD), `DsdFrameRange`, `DxdProcessor` and `DsdEditResult` |
 | `deckcast/dsp/dst.hpp` | `DstDecoder` (DST decoding of SACD and DSDIFF frames) and `DstFrameInfo` |
@@ -148,6 +149,18 @@ These parts are for the mastering chain (`dc_mastering`). Their `process` functi
 4. It averages the gain over the window. Thus the gain falls smoothly and reaches the needed value when the peak comes out of the delay line.
 
 The output is late by `latency()` frames (the look-ahead, 2 ms by default). The limit is for sample peaks. The true peak between samples can be up to about 0.5 dB higher, so keep a margin, for example a ceiling of -1 dBFS. Measure the true peak with `LoudnessMeter`.
+
+## Delay with a variable length
+
+`StretchDelay` is the audio part of a broadcast delay. `dc::broadcast::DelayControl` calculates the length that the delay must have. The control thread gives this length to `set_target()`, and `process()` follows it on the audio thread.
+
+- To become longer, the delay goes back to older audio. To become shorter, it goes forward. Each jump is 2.5 to 20 ms, with a crossfade of 10 ms.
+- `process()` finds the jump where the 10 ms of sound before the two places are the most similar (normalized cross-correlation). Thus the pitch does not change, and there is no click.
+- The length changes by one frame at most for each three frames of audio. A target that is more than 0.25 s shorter makes one jump.
+- `dump()` removes the newest audio, which did not go out yet. It also makes the target shorter in the same write.
+- A target of 0 gives exactly no delay, and the audio does not change.
+
+The constructor allocates the memory for the longest delay. `process()` is real-time safe. A stereo block of 512 frames uses 3.3 µs at a constant length and 7 µs as a mean while the delay becomes longer (`BM_StretchDelay`).
 
 ## Dither
 

@@ -28,18 +28,24 @@ dc_add_library(base
     src/clock.cpp
     src/cron.cpp
     src/crypto.cpp
+    src/csv.cpp
     src/drives.cpp
     src/file_bytes.cpp
+    src/file_types.cpp
     src/folders.cpp
     src/hash.cpp
     src/job.cpp
+    src/latin_text.cpp
     src/log.cpp
     src/md5.cpp
     src/output_files.cpp
     src/path.cpp
     src/platform/${dc_base_zone_source}/system_zone.cpp
     src/process.cpp
+    src/registry.cpp
     src/repeat_rule.cpp
+    src/report.cpp
+    src/report_pdf.cpp
     src/result.cpp
     src/settings.cpp
     src/settings_map.cpp
@@ -64,14 +70,17 @@ dc_add_library(base
     tests/crypto_test.cpp
     tests/drives_test.cpp
     tests/file_bytes_test.cpp
+    tests/file_types_test.cpp
     tests/folders_test.cpp
     tests/hash_test.cpp
     tests/job_test.cpp
     tests/log_test.cpp
+    tests/object_pool_test.cpp
     tests/output_files_test.cpp
     tests/path_test.cpp
     tests/process_test.cpp
     tests/repeat_rule_test.cpp
+    tests/report_test.cpp
     tests/result_test.cpp
     tests/ring_buffer_test.cpp
     tests/settings_map_test.cpp
@@ -86,6 +95,7 @@ dc_add_library(base
     bench/drives_bench.cpp
     bench/file_bytes_bench.cpp
     bench/job_bench.cpp
+    bench/report_bench.cpp
     bench/ring_buffer_bench.cpp
     bench/schedule_bench.cpp)
 
@@ -107,7 +117,17 @@ if(TARGET dc_base_tests)
     VCPKG_SHARE "${CMAKE_CURRENT_SOURCE_DIR}/tests/about_fixture/share")
 endif()
 
-# restart_elevated() uses ShellExecuteExW (shell32) and process_is_elevated() the token functions (advapi32).
+if(TARGET dc_base_tests)
+  # The file types of a test program. See cmake/FileTypes.cmake.
+  dc_add_file_types(dc_base_tests
+    FUNCTION dc::test::file_types_fixture
+    PRODUCT test
+    COMMENT "The test program of dc_base"
+    CONSOLE
+    FILE "${CMAKE_CURRENT_SOURCE_DIR}/tests/file_types_fixture.json")
+endif()
+
+# restart_elevated() and the file types use shell32. process_is_elevated() and the registry use advapi32.
 if(WIN32)
   target_link_libraries(dc_base PRIVATE shell32 advapi32)
 endif()
@@ -119,7 +139,8 @@ elseif(CMAKE_SYSTEM_NAME STREQUAL "Linux")
   target_sources(dc_base PRIVATE src/platform/linux/drives.cpp)
 elseif(APPLE)
   target_sources(dc_base PRIVATE src/platform/macos/drives.cpp)
-  target_link_libraries(dc_base PRIVATE "-framework CoreFoundation" "-framework DiskArbitration")
+  target_link_libraries(dc_base PRIVATE "-framework CoreFoundation" "-framework CoreServices"
+                                        "-framework DiskArbitration")
 else()
   target_sources(dc_base PRIVATE src/platform/other/drives.cpp)
 endif()

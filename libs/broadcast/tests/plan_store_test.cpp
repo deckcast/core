@@ -4,6 +4,7 @@
 
 #include "db_test_util.hpp"
 #include "server_env.hpp"
+#include "station_tables.hpp"
 
 #include <gtest/gtest.h>
 
@@ -33,18 +34,11 @@ s64 key(const dc::Result<s64>& saved) {
 }
 
 /// Runs a test on one back end, with a channel, a daily show and a cancelled event.
-class Plans : public dc::db::test::BackendTest {
+class Plans : public dc::broadcast::test::StationTest {
 protected:
-    /// Names the tables, the children first.
-    Plans()
-        : BackendTest({"broadcast_as_run", "broadcast_rundown_item", "broadcast_category_weight",
-                       "broadcast_channel_rules", "broadcast_show_wheel", "broadcast_clock_slot",
-                       "broadcast_clockwheel", "broadcast_show_change", "broadcast_show_time", "broadcast_show",
-                       "broadcast_channel", "dc_schema_version", "dc_module_version", "dc_change"}) {}
-
     /// Opens the store and adds the rows.
     void SetUp() override {
-        BackendTest::SetUp();
+        StationTest::SetUp();
         if (IsSkipped() || HasFatalFailure()) {
             return;
         }

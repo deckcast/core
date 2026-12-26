@@ -79,6 +79,18 @@ Json* make(Json& root, std::string_view key) {
     return node;
 }
 
+/// Adds the dotted keys of the values below a node. prefix is the key of the node.
+void collect_keys(const Json& node, const std::string& prefix, std::vector<std::string>& out) {
+    for (const auto& [name, value] : node.items()) {
+        std::string key = prefix.empty() ? name : prefix + '.' + name;
+        if (value.is_object() && !value.empty()) {
+            collect_keys(value, key, out);
+        } else {
+            out.push_back(std::move(key));
+        }
+    }
+}
+
 }  // namespace
 
 /// Makes empty settings.
@@ -145,6 +157,13 @@ std::string Settings::to_json() const {
 /// Tells if a value exists at the key.
 bool Settings::contains(std::string_view key) const {
     return find(impl_->root, key) != nullptr;
+}
+
+/// Walks the tree.
+std::vector<std::string> Settings::keys() const {
+    std::vector<std::string> out;
+    collect_keys(impl_->root, {}, out);
+    return out;
 }
 
 /// Gives the Boolean value at the key, or the fallback.

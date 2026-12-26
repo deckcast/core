@@ -1,0 +1,28 @@
+{
+  "types": [
+    {
+      "id": "test-project",
+      "name": "Test & project",
+      "extensions": ["dctestproject"],
+      "mime": ["application/vnd.deckcast.test-project+json"],
+      "declare": true,
+      "parent": "application/json",
+      "role": "owner"
+    },
+    {
+      "id": "test-image",
+      "name": "Test image",
+      "extensions": ["dctestimage", "dctestimg"],
+      "mime": ["application/x-dc-test-image"],
+      "declare": true,
+      "role": "preferred"
+    },
+    {
+      "id": "test-iso",
+      "name": "Test ISO image",
+      "extensions": ["dctestiso"],
+      "mime": ["application/vnd.efi.iso", "application/x-cd-image"],
+      "role": "alternate"
+    }
+  ]
+}

@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
-# dc_net: HTTP with libcurl, rate limits and retries, a WebSocket client (RFC 6455, ws:// only), and metadata lookups:
+# dc_net: HTTP with libcurl, rate limits and retries, a WebSocket client (RFC 6455), and metadata lookups:
 # MusicBrainz, the Cover Art Archive, Discogs, LRCLIB and AcoustID.
 
 # The application key of AcoustID comes from the environment variable DECKCAST_ACOUSTID_API_KEY when
@@ -20,6 +20,15 @@ set(_dc_acoustid_key_cpp "${CMAKE_CURRENT_BINARY_DIR}/generated/acoustid_key.cpp
 configure_file(src/acoustid_key.cpp.in "${_dc_acoustid_key_cpp}" @ONLY)
 unset(DC_ACOUSTID_APP_KEY)
 
+# The encrypted WebSocket connections need OpenSSL. Without it, connect_websocket() refuses them.
+if(TARGET deckcast::openssl_ssl)
+  set(_dc_net_tls src/tls.cpp)
+  set(_dc_net_tls_deps deckcast::openssl_ssl)
+else()
+  set(_dc_net_tls src/no_tls.cpp)
+  set(_dc_net_tls_deps "")
+endif()
+
 dc_add_library(net
   SOURCES
     ${_dc_acoustid_key_cpp}
@@ -32,12 +41,14 @@ dc_add_library(net
     src/musicbrainz.cpp
     src/service.cpp
     src/socket.cpp
+    ${_dc_net_tls}
     src/websocket.cpp
     src/websocket_frame.cpp
   DEPS
     deckcast::base
   PRIVATE_DEPS
     CURL::libcurl
+    ${_dc_net_tls_deps}
     nlohmann_json::nlohmann_json
   TESTS
     tests/acoustid_test.cpp
@@ -51,6 +62,8 @@ dc_add_library(net
     tests/websocket_test.cpp
   BENCHMARKS
     bench/net_bench.cpp)
+unset(_dc_net_tls)
+unset(_dc_net_tls_deps)
 
 if(WIN32)
   target_link_libraries(dc_net PRIVATE ws2_32)

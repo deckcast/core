@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 The DeckCast authors
+#include <deckcast/base/csv.hpp>
 #include <deckcast/base/path.hpp>
 #include <deckcast/base/types.hpp>
 #include <deckcast/exchange/mp3tag.hpp>
@@ -220,25 +221,6 @@ std::string join_path(std::string folder, std::string_view name) {
     return folder + std::string(name);
 }
 
-/// Puts a field in double quotes when it holds a separator, a quote, a line end, or spaces at its
-/// ends.
-std::string csv_field(std::string_view text) {
-    const bool quote = text.find_first_of(";\"\r\n") != std::string_view::npos ||
-                       (!text.empty() && (text.front() == ' ' || text.back() == ' '));
-    if (!quote) {
-        return std::string(text);
-    }
-    std::string out = "\"";
-    for (const char c : text) {
-        if (c == '"') {
-            out.push_back('"');
-        }
-        out.push_back(c);
-    }
-    out.push_back('"');
-    return out;
-}
-
 /// Gives a number of the BPM column: whole numbers without a decimal part.
 std::string bpm_text(const std::optional<f64>& bpm) {
     if (!bpm) {
@@ -366,7 +348,7 @@ std::string format_mp3tag_csv(std::span<const library::Track> tracks) {
             if (i > 0) {
                 out.push_back(';');
             }
-            out += csv_field(fields[i]);
+            out += csv_field(fields[i], ';');
         }
         out += "\r\n";
     }

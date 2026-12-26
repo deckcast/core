@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 The DeckCast authors
+#include <deckcast/base/crypto.hpp>
 #include <deckcast/base/text.hpp>
 #include <deckcast/net/http.hpp>
 
@@ -9,11 +10,13 @@
 
 #include <algorithm>
 #include <cctype>
+#include <charconv>
 #include <cstdio>
 #include <filesystem>
 #include <mutex>
 #include <string>
 #include <system_error>
+#include <vector>
 
 namespace dc::net {
 
@@ -132,11 +135,27 @@ int dc_net_download_progress(void* user, curl_off_t total, curl_off_t now, curl_
     return 0;
 }
 
+/// Changes a fingerprint from hexadecimal digits to the form of libcurl. An incorrect fingerprint gives a text that no
+/// server matches.
+std::string pinned_key_text(std::string_view hex) {
+    std::vector<u8> bytes;
+    for (usize i = 0; i + 2 <= hex.size(); i += 2) {
+        u8 byte = 0;
+        const auto [end, error] = std::from_chars(hex.data() + i, hex.data() + i + 2, byte, 16);
+        if (error != std::errc{} || end != hex.data() + i + 2) {
+            break;
+        }
+        bytes.push_back(byte);
+    }
+    return "sha256//" + to_base64(bytes);
+}
+
 /// An HttpClient that uses one libcurl easy handle.
 class CurlClient final : public HttpClient {
 public:
     /// Makes the client and its libcurl handle.
-    explicit CurlClient(CurlClientOptions options) : options_(std::move(options)), handle_(curl_easy_init()) {}
+    explicit CurlClient(CurlClientOptions options)
+        : options_(std::move(options)), pinned_(pinned_key_text(options_.pinned_key)), handle_(curl_easy_init()) {}
 
     /// Releases the libcurl handle.
     ~CurlClient() override {
@@ -175,11 +194,8 @@ public:
         curl_easy_setopt(h, CURLOPT_WRITEDATA, &transfer);
         curl_easy_setopt(h, CURLOPT_HEADERFUNCTION, dc_net_write_header);
         curl_easy_setopt(h, CURLOPT_HEADERDATA, &transfer);
-        if (!options_.user_agent.empty()) {
-            curl_easy_setopt(h, CURLOPT_USERAGENT, options_.user_agent.c_str());
-        }
-        if (!options_.ca_bundle.empty()) {
-            curl_easy_setopt(h, CURLOPT_CAINFO, options_.ca_bundle.c_str());
+        if (!set_identity(h)) {
+            return fail(ErrorCode::unsupported, "The TLS library of libcurl cannot check the key of a server");
         }
         if (request.method == "GET") {
             curl_easy_setopt(h, CURLOPT_HTTPGET, 1L);
@@ -239,6 +255,26 @@ public:
     }
 
 private:
+    /// Sets the name of the program and how libcurl checks the server. Gives false when libcurl cannot check a pinned
+    /// key. The request must then not start, because nothing would check the server.
+    [[nodiscard]] bool set_identity(CURL* h) const {
+        if (!options_.user_agent.empty()) {
+            curl_easy_setopt(h, CURLOPT_USERAGENT, options_.user_agent.c_str());
+        }
+        if (!options_.ca_bundle.empty()) {
+            curl_easy_setopt(h, CURLOPT_CAINFO, options_.ca_bundle.c_str());
+        }
+        if (!options_.pinned_key.empty()) {
+            if (curl_easy_setopt(h, CURLOPT_PINNEDPUBLICKEY, pinned_.c_str()) != CURLE_OK) {
+                return false;
+            }
+            // The key identifies the server, so the issuer and the name of the certificate do not count.
+            curl_easy_setopt(h, CURLOPT_SSL_VERIFYPEER, 0L);
+            curl_easy_setopt(h, CURLOPT_SSL_VERIFYHOST, 0L);
+        }
+        return true;
+    }
+
     /// Makes one download attempt. It sets restart when the server refuses the range of the ".part"
     /// file (status 416); the file is then removed, and the caller tries once more from the start.
     Result<DownloadResult> download_once(const HttpRequest& request, const std::filesystem::path& file,
@@ -289,11 +325,8 @@ private:
             range = std::to_string(t.offset) + "-";
             curl_easy_setopt(h, CURLOPT_RANGE, range.c_str());
         }
-        if (!options_.user_agent.empty()) {
-            curl_easy_setopt(h, CURLOPT_USERAGENT, options_.user_agent.c_str());
-        }
-        if (!options_.ca_bundle.empty()) {
-            curl_easy_setopt(h, CURLOPT_CAINFO, options_.ca_bundle.c_str());
+        if (!set_identity(h)) {
+            return fail(ErrorCode::unsupported, "The TLS library of libcurl cannot check the key of a server");
         }
         curl_slist* headers = nullptr;
         for (const auto& [name, value] : request.headers) {
@@ -364,6 +397,7 @@ private:
     }
 
     CurlClientOptions options_;
+    std::string pinned_;  ///< The pinned key in the form of libcurl.
     CURL* handle_{nullptr};
     std::mutex mutex_;
 };
