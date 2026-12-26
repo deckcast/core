@@ -57,6 +57,10 @@ public:
     /// Gives the clause that limits a query to "?" rows. It comes after ORDER BY. The default is " LIMIT ?".
     [[nodiscard]] virtual std::string_view limit_clause() const noexcept;
 
+    /// Gives the query that reads the row with the ID "?" and locks it until the end of the transaction. The table name
+    /// is plain. The default is SELECT ... FOR UPDATE.
+    [[nodiscard]] virtual std::string lock_row_sql(std::string_view table) const;
+
     /// Gives the SQL that makes a table when it does not exist. The table name is plain (a to z, 0 to 9, "_") and
     /// the columns have no single quote. The default is CREATE TABLE IF NOT EXISTS.
     [[nodiscard]] virtual std::string create_table_if_missing(std::string_view table, std::string_view columns) const;
