@@ -18,6 +18,9 @@ These functions are not for the audio thread, because they allocate and use the 
 | `deckcast/venue/song_pool.hpp` | `PoolSong`, `SongPool` and `WheelKey`: the songs for filler and guest mode |
 | `deckcast/venue/song_source.hpp` | `SongSource`, `GuestSource`, `PlayLog` and the limits |
 | `deckcast/venue/mix_player.hpp` | `MixPlayer`, `filler_state()` and `guests_select()` |
+| `deckcast/venue/song_search.hpp` | `SongSearch`: the search in the songs for guests |
+| `deckcast/venue/guest_store.hpp` | `GuestStore`, `GuestPhone`, `GuestMessage` and `Moderated`: the phones and their messages in the shared database |
+| `deckcast/venue/guest_desk.hpp` | `GuestDesk`, `GuestPart` and its subclasses: the rules of the guest page |
 | `deckcast/venue/venue_store.hpp` | The base classes of the stores |
 
 ## Times
@@ -145,11 +148,31 @@ A file that does not open is left out for the rest of the night. A sound device 
 
 `guests_select()` tells if the block that has the room is a jukebox block. Thus guest mode starts and stops with the plan of the night, and stays on when the DJ is late. The lock of the screen with a PIN is in [app.md](app.md).
 
-The list of the guests is in memory and in one program. The guest page on the phones is not made yet.
+The list of the guests is in memory and in one program.
+
+## Guest page
+
+`GuestDesk` has the rules of the page that guests open on a phone. It has no network. The web page and the staff page call it. The page has these parts, each a subclass of `GuestPart`:
+
+| Part | Actions | Default limits |
+| --- | --- | --- |
+| `GuestSongs` | `ask()`, `vote()` | 1 song in 15 minutes. A vote has no limit. Refer to "Song requests" in [library.md](library.md) |
+| `GuestSinging` | `sign_up()`, `withdraw()`, `turns_of()` | 2 songs in the list at one time |
+| `GuestMessages` | `send()` | 3 messages in 10 minutes |
+
+The base class does the tests that are the same for each action: the hours of the part, a blocked phone, and a guest with no name. `hours()` has the switch of the staff and the times from the plan of the night. A vote needs no name.
+
+Each action gives a `GuestReply`. Its `GuestAnswer` tells the page why something did not happen. An error is only for a fault, for example a database that does not answer.
+
+- **Approval.** `GuestMessage` derives from `Moderated`. A new message always waits, and `can_show()` is false until a person approves it with `GuestStore::set_state()`.
+- **Word filter.** A message with a blocked word or a link also waits, with its `problem`. The guest gets the usual answer, so that a guest does not try words one after the other. A name with a problem is refused, because the name of a singer goes on the screens with no approval.
+- **Block.** `GuestDesk::block()` declines the messages of the phone and removes its requests and votes. Its singer stays: the host decides.
+- **Personal data.** Call `GuestStore::forget(night)` and `RequestStore::remove_before(time)` some time after the night.
+- **Songs.** The program makes the `SongPool` of the guests. Leave out the songs that the venue does not offer.
 
 ## Changes from other programs
 
-The stores use `db::ChangeTracked`. Each change records the ID of the night in the change log of the database, with the entity `night` or `singers`. A change of a series has the entity `series` and the ID of the series. A program polls `db::ChangeReader`. It calls `plan()` again for `night`, `list()` again for `singers`, and `planned_nights()` again for `night` and `series`. Refer to [db.md](db.md).
+The stores use `db::ChangeTracked`. Each change records the ID of the night in the change log of the database, with the entity `night`, `singers` or `guests`. A change of a series has the entity `series` and the ID of the series. A program polls `db::ChangeReader`. It calls `plan()` again for `night`, `list()` again for `singers`, and `planned_nights()` again for `night` and `series`. Refer to [db.md](db.md).
 
 ```cpp
 auto store = dc::venue::NightStore::open(std::move(connection), "vox");
@@ -174,6 +197,8 @@ if (const auto* block = plan.value().current_block(now)) {
 | `venue_turns` | The settings of the turns of a night |
 | `venue_series` | The series, with their model nights |
 | `venue_series_night` | The nights of a series that are made or skipped |
+| `venue_phone` | The phones of the guests in a night |
+| `venue_message` | The messages of the guests and their states |
 
 The schema has one text for all back ends (`db::PortableSchema`). A night removes its rows with foreign keys. The stores remove the handovers of a block and the songs of a singer, because SQL Server refuses a second cascade path.
 

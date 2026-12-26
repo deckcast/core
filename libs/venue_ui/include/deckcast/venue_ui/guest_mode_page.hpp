@@ -10,6 +10,7 @@
 #include <deckcast/base/settings_map.hpp>
 #include <deckcast/base/types.hpp>
 #include <deckcast/ui/ui.hpp>
+#include <deckcast/venue/song_search.hpp>
 #include <deckcast/venue/song_source.hpp>
 
 #include <functional>
@@ -98,19 +99,13 @@ public:
     void search(std::string_view text);
 
 private:
-    /// One song with the text for the search.
-    struct Entry {
-        const venue::PoolSong* song;  ///< The song in the pool.
-        std::string key;              ///< The title and the artist in lower case.
-    };
-
     /// Adds the selected song to the list.
     void pick();
     /// Shows the number of songs that the guest can select, and the songs that wait.
     void refresh();
 
     Options options_;
-    std::vector<Entry> entries_;                 ///< All the songs, in the order of their titles.
+    venue::SongSearch songs_;                    ///< The search in the pool.
     std::vector<const venue::PoolSong*> found_;  ///< The songs of the rows.
     std::optional<venue::PoolSong> playing_;
     std::shared_ptr<ui::StringTableModel> rows_;
