@@ -15,6 +15,7 @@
 #include <deckcast/dsp/loudness.hpp>
 #include <deckcast/dsp/meter.hpp>
 #include <deckcast/dsp/processor.hpp>
+#include <deckcast/dsp/stretch_delay.hpp>
 
 #include <deckcast/dsp/dst.hpp>
 #include <deckcast/dsp/dst_encoder.hpp>
@@ -213,6 +214,24 @@ void BM_Compressor(benchmark::State& state) {
     set_frames(state);
 }
 BENCHMARK(BM_Compressor)->Arg(512);
+
+/// Measures a stereo broadcast delay of 8 s on a block of 512 frames, while the delay is constant (0) or becomes longer
+/// (1).
+void BM_StretchDelay(benchmark::State& state) {
+    constexpr usize longest = 8 * 48000;
+    const bool builds = state.range(0) != 0;
+    auto audio = make_audio(512);
+    dc::dsp::StretchDelay delay(rate, 2, longest);
+    usize target = 48000;
+    for (auto _ : state) {
+        target = builds ? (target + 51) % longest : target;
+        delay.set_target(target);
+        delay.process(audio, 2);
+        benchmark::DoNotOptimize(audio.data());
+    }
+    state.SetItemsProcessed(state.iterations() * 512);
+}
+BENCHMARK(BM_StretchDelay)->Arg(0)->Arg(1);
 
 /// Measures a stereo three-band compressor on a block of the size of the argument.
 void BM_MultibandCompressor(benchmark::State& state) {

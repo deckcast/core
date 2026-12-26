@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
-# dc_dsp: gain, fades, DSD to PCM, DST and HDCD decoding, crossfader, biquad filters, equaliser, linear-phase FIR filters, meters, loudness, FFT, dynamics and dither.
+# dc_dsp: gain, fades, DSD to PCM, DST and HDCD decoding, crossfader, biquad filters, equaliser, linear-phase FIR filters, meters, loudness, FFT, dynamics, dither and a delay with a variable length.
 
 dc_add_library(dsp
   SOURCES
@@ -19,6 +19,7 @@ dc_add_library(dsp
     src/linear_phase.cpp
     src/loudness.cpp
     src/meter.cpp
+    src/stretch_delay.cpp
   DEPS
     deckcast::base
   PRIVATE_DEPS
@@ -44,6 +45,7 @@ dc_add_library(dsp
     tests/loudness_test.cpp
     tests/meter_test.cpp
     tests/realtime_test.cpp
+    tests/stretch_delay_test.cpp
   TEST_DEPS
     deckcast::testing
   BENCHMARKS

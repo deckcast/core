@@ -65,18 +65,6 @@ function(_dc_mime_xml out name mime parent)
   set(${out} "${xml}  </mime-type>\n" PARENT_SCOPE)
 endfunction()
 
-# Adds the types to the Info.plist of an app bundle: the standard file of CMake with the entries before its end.
-function(_dc_add_plist_types target entries)
-  set(plist "${CMAKE_CURRENT_BINARY_DIR}/${target}_Info.plist.in")
-  file(READ "${CMAKE_ROOT}/Modules/MacOSXBundleInfo.plist.in" content)
-  string(FIND "${content}" "</dict>" end REVERSE)
-  string(SUBSTRING "${content}" 0 ${end} head)
-  string(SUBSTRING "${content}" ${end} -1 tail)
-  file(WRITE "${plist}.new" "${head}${entries}${tail}")
-  file(COPY_FILE "${plist}.new" "${plist}" ONLY_IF_DIFFERENT)
-  set_target_properties(${target} PROPERTIES MACOSX_BUNDLE_INFO_PLIST "${plist}")
-endfunction()
-
 # Connects the file types to a target. See the top of this file.
 function(dc_add_file_types target)
   cmake_parse_arguments(ARG "CONSOLE;MULTIPLE" "FILE;FUNCTION;PRODUCT;DISPLAY_NAME;COMMENT;COMPONENT" "CATEGORIES"
@@ -217,7 +205,7 @@ function(dc_add_file_types target)
     if(exported)
       string(APPEND entries "\t<key>UTExportedTypeDeclarations</key>\n\t<array>\n${exported}\t</array>\n")
     endif()
-    _dc_add_plist_types(${target} "${entries}")
+    dc_add_plist_entries(${target} "${entries}")
   elseif(NOT WIN32)
     list(JOIN all_mimes ";" mime_line)
     set(field " %f")
