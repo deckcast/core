@@ -2,11 +2,15 @@
 // Copyright (C) 2026 The DeckCast authors
 #include <deckcast/venue/night_store.hpp>
 #include <deckcast/venue/singer_store.hpp>
+#include <deckcast/venue/song_source.hpp>
+
+#include "pool_test_util.hpp"
 
 #include <deckcast/base/types.hpp>
 
 #include <benchmark/benchmark.h>
 
+#include <limits>
 #include <memory>
 #include <utility>
 
@@ -200,5 +204,70 @@ void BM_StartSong(benchmark::State& state) {
     }
 }
 BENCHMARK(BM_StartSong)->Arg(40)->Arg(400);
+
+/// The number of songs that played before the measurement: a long night.
+constexpr s64 played_songs = 300;
+
+/// Measures the choice of the next song with the index of the tempo, when all the songs near the tempo already played.
+void BM_NextSong(benchmark::State& state) {
+    const SongPool pool(test::random_songs(static_cast<dc::usize>(state.range(0))));
+    PlayLog log;
+    SongSource source(pool, log, {}, 1);
+    const MixTarget target{124.0, {8, true}};
+    for (s64 i = 0; i < played_songs; ++i) {
+        source.started(*source.next(target, i), i);
+    }
+    for (auto _ : state) {
+        auto song = source.next(target, played_songs);
+        benchmark::DoNotOptimize(song);
+    }
+}
+BENCHMARK(BM_NextSong)->Arg(10'000)->Arg(100'000)->Arg(1'000'000)->Unit(benchmark::kMicrosecond);
+
+/// Measures the choice in a pool in which no song has a key, where the search for a good key is longest.
+void BM_NextSongNoKeys(benchmark::State& state) {
+    auto songs = test::random_songs(static_cast<dc::usize>(state.range(0)));
+    for (PoolSong& song : songs) {
+        song.key = {};
+    }
+    const SongPool pool(std::move(songs));
+    PlayLog log;
+    SongSource source(pool, log, {}, 1);
+    for (auto _ : state) {
+        auto song = source.next({124.0, {8, true}}, 1);
+        benchmark::DoNotOptimize(song);
+    }
+}
+BENCHMARK(BM_NextSongNoKeys)->Arg(10'000)->Arg(100'000)->Arg(1'000'000)->Unit(benchmark::kMicrosecond);
+
+/// Measures a read of all the songs for the nearest tempo, to compare it with BM_NextSong.
+void BM_NextSongFullScan(benchmark::State& state) {
+    const SongPool pool(test::random_songs(static_cast<dc::usize>(state.range(0))));
+    PlayLog log;
+    const SongSource source(pool, log, {}, 1);
+    for (auto _ : state) {
+        const PoolSong* best = nullptr;
+        dc::f64 best_distance = std::numeric_limits<dc::f64>::max();
+        for (const PoolSong& song : pool.songs()) {
+            const dc::f64 distance = SongPool::tempo_distance(song.bpm, 124.0);
+            if (distance < best_distance && source.refusal(song, 1) == SongSource::Refusal::none) {
+                best = &song;
+                best_distance = distance;
+            }
+        }
+        benchmark::DoNotOptimize(best);
+    }
+}
+BENCHMARK(BM_NextSongFullScan)->Arg(10'000)->Arg(100'000)->Arg(1'000'000)->Unit(benchmark::kMicrosecond);
+
+/// Measures the index of a new pool, which a program makes when its crate changes.
+void BM_MakePool(benchmark::State& state) {
+    const auto songs = test::random_songs(static_cast<dc::usize>(state.range(0)));
+    for (auto _ : state) {
+        const SongPool pool(songs);
+        benchmark::DoNotOptimize(pool.songs().data());
+    }
+}
+BENCHMARK(BM_MakePool)->Arg(10'000)->Arg(100'000)->Unit(benchmark::kMillisecond);
 
 }  // namespace

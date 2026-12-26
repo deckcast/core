@@ -7,6 +7,7 @@
 #include <deckcast/app/application.hpp>
 
 #include "db_test_util.hpp"
+#include "filler_window.hpp"
 #include "golden_compare.hpp"
 #include "sample_night.hpp"
 
@@ -41,6 +42,40 @@ TEST(VenueGolden, NightInVox) {
 TEST(VenueGolden, NightInFloor) {
     ui::expect_golden(draw_page("floor", ui::Theme::make(ui::Product::floor, ui::Mode::light), 242, true),
                       DC_VENUE_UI_GOLDEN_DIR, "night_floor_light.png");
+}
+
+/// Checks the page of the filler music, with a song and the next singer.
+TEST(VenueGolden, FillerInVox) {
+    test::FillerWindow window(ui::Theme::make(ui::Product::vox, ui::Mode::dark));
+    FillerView view;
+    view.song = test::song(1, "September", "Earth, Wind & Fire");
+    view.rest_ms = 45'000;
+    view.next_singer = "Dev, Mr. Brightside";
+    view.pool_songs = 184;
+    window.page.show(view);
+    ui::expect_golden(dc::app::draw_root(window.root, {1100, 620}, 1.0F), DC_VENUE_UI_GOLDEN_DIR,
+                      "filler_vox_dark.png");
+}
+
+/// Checks the page of the staff, with two songs of the guests.
+TEST(VenueGolden, GuestModeInFloor) {
+    test::GuestModeWindow window(ui::Theme::make(ui::Product::floor, ui::Mode::light));
+    window.page.show({{"screen", test::song(1, "Night Ferry", "Lumen Coast"), 0},
+                      {"screen", test::song(3, "Late Shift", "Ana Ferro"), 0}},
+                     true, 412);
+    ui::expect_golden(dc::app::draw_root(window.root, {1100, 620}, 1.0F), DC_VENUE_UI_GOLDEN_DIR,
+                      "guest_mode_floor_light.png");
+}
+
+/// Checks the screen of the guests, after a guest added a song.
+TEST(VenueGolden, GuestScreenInFloor) {
+    test::GuestWindow window(ui::Theme::make(ui::Product::floor, ui::Mode::dark));
+    window.select(2);
+    ASSERT_TRUE(window.click("Add the song to the list"));
+    window.select(3);
+    window.screen.show(test::song(9, "Lowlands Dub", "Mira Tal"));
+    ui::expect_golden(dc::app::draw_root(window.root, {900, 620}, 1.0F), DC_VENUE_UI_GOLDEN_DIR,
+                      "guest_screen_floor_dark.png");
 }
 
 }  // namespace

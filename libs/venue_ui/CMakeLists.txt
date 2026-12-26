@@ -3,10 +3,13 @@
 
 dc_add_library(venue_ui
   SOURCES
+    src/filler_page.cpp
+    src/guest_mode_page.cpp
     src/night_link.cpp
     src/night_page.cpp
     src/night_text.cpp
     src/night_timeline.cpp
+    src/setting_fields.cpp
   DEPS
     deckcast::app
     deckcast::base
@@ -14,7 +17,9 @@ dc_add_library(venue_ui
     deckcast::ui
     deckcast::venue
   TESTS
+    tests/filler_page_test.cpp
     tests/golden_test.cpp
+    tests/guest_mode_page_test.cpp
     tests/night_link_test.cpp
     tests/night_page_test.cpp
     tests/night_text_test.cpp
