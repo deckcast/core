@@ -2,7 +2,7 @@
 
 `dc_venue_ui` is layer 5 of core and the screen library of the `venue` kit. It holds the screens that Floor and Vox share. It uses `dc_venue` for the rules and the data, and `dc_app` and `dc_ui` for the window.
 
-This version has the page of the night. The guest page, the crowd screens and the quiz come with their rules.
+This version has the page of the night, the page of the filler music and the two screens of guest mode. The guest page on the phones, the crowd screens and the quiz come with their rules.
 
 ## Contents
 
@@ -11,6 +11,8 @@ This version has the page of the night. The guest page, the crowd screens and th
 | `deckcast/venue_ui/night_page.hpp` | `NightPage`: the page of the night. `HandoverStatus`, `handover_status` and `handover_edit` |
 | `deckcast/venue_ui/night_timeline.hpp` | `NightTimeline`: the blocks of a night on one line |
 | `deckcast/venue_ui/night_link.hpp` | `NightLink`: reads and writes the shared database on a worker thread |
+| `deckcast/venue_ui/filler_page.hpp` | `FillerPage`: the filler music and its rules. `FillerOptions` and `filler_text` |
+| `deckcast/venue_ui/guest_mode_page.hpp` | `GuestModePage` for the staff and `GuestScreen` for the guests. `GuestModeOptions` |
 | `deckcast/venue_ui/night_text.hpp` | `VenueClock`, and the names and sentences of the screens |
 
 ## Add the page to a program
@@ -55,6 +57,25 @@ The page does not play sound. The program adds a function with `link().on_view()
 1. The program that stops ends its song, fades, and sends `HandoverEvent::release` with `link().edit()`.
 2. The next program sees the state `released`, starts to play, and sends `HandoverEvent::start`.
 
+## Filler music
+
+`FillerPage` shows the song that plays, the next singer, and the rules. The program plays the music with `venue::MixPlayer`, and calls `show()` each second. The page calls `Actions::skip` for the next song, and `Actions::save` after each change of a setting.
+
+`FillerOptions::bind()` connects all the settings to a `SettingsMap`. The page keeps a value from the file that is not in its lists.
+
+`MixPlayer` does not use `lower_db` and `come_back_ms`. The program uses them with `VenuePlayer::lower()` when the host talks.
+
+## Guest mode
+
+1. The staff opens `GuestModePage` and selects "Start guest mode". The button needs a PIN and a song list that is not empty.
+2. The program calls `lock_screen()` of its window and shows a `GuestScreen` in `lock_changed()`.
+3. A guest searches for a song and adds it. The screen tells the guest why a song is not accepted.
+4. The staff types the PIN to leave guest mode.
+
+All the persons at one screen are one guest for the limits, because the program cannot tell them apart. Change the limits for a busy room.
+
+The program must obey `max_volume` and `with_plan`. For `with_plan`, use `venue::guests_select()`. Make a new `GuestScreen` when the song pool changes.
+
 ## Threads
 
 `NightLink` is a `StoreLink`: it does all the database work on a worker thread, and the edits run in the order of the calls. Refer to [db.md](db.md). The page reads the plan again only when a program changed a night or a series, or after ten minutes. When the connection is lost, the page shows one notice until the connection is back.
@@ -65,4 +86,4 @@ The tests use the page of Floor and the page of Vox on one database. The golden 
 
 ## Benchmarks
 
-`dc_venue_ui_bench` measures the sentences of one tick, one tick with a poll of the database, and the picture of the full page.
+`dc_venue_ui_bench` measures the sentences of one tick, one tick with a poll of the database, and the picture of the full page. It also measures a search of the guest screen in 10,000 and 100,000 songs.

@@ -43,7 +43,7 @@
 | [modules/broadcast.md](modules/broadcast.md) | The `dc_broadcast` library: the schedule, the clockwheels, the rundown, the as-run log, the alarms, the campaigns, the recordings, the messages, the scripts, the triggers, the broadcast delay, the guests, the emergency alerts, the captions, the advert markers and the reports of a station, which Air, Roll and Backline share |
 | [modules/broadcast_ui.md](modules/broadcast_ui.md) | The `dc_broadcast_ui` library: the rundown, the schedule, the day log and the clockwheels on the screen, which Air and Roll share |
 | [modules/venue.md](modules/venue.md) | The `dc_venue` library: the plan of a night in a venue and its singers, filler music and guest mode, which Floor and Vox share |
-| [modules/venue_ui.md](modules/venue_ui.md) | The `dc_venue_ui` library: the screens that Floor and Vox share. The first one is the page of the night |
+| [modules/venue_ui.md](modules/venue_ui.md) | The `dc_venue_ui` library: the screens that Floor and Vox share. The page of the night, filler music and guest mode |
 | [modules/mastering.md](modules/mastering.md) | The `dc_mastering` library: the mastering chain for tracks and albums, with minimum-phase or linear-phase EQ, and the export of an album to a DDP master |
 | [modules/dvd.md](modules/dvd.md) | The `dc_dvd` library: the project of a DVD-Video disc (menus, titles, chapters and playlists), its rules check, its project file, the menu player and the authoring of the VIDEO_TS folder |
 | [modules/sacd.md](modules/sacd.md) | The `dc_sacd` library: the project of an SACD album (discs, areas, clips, tracks, index points and text), its rules check, its project file, the render of its areas and the SACD image writer |
