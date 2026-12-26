@@ -1,6 +1,6 @@
 # dc_net
 
-`dc_net` is layer 3 of core. It sends HTTP requests and gets metadata from web services: MusicBrainz, the Cover Art Archive, Discogs, LRCLIB and AcoustID. It also has a WebSocket client. It uses `dc_base`. libcurl sends the requests and nlohmann/json reads the responses. Both are private dependencies: the public headers do not include their headers.
+`dc_net` is layer 3 of core. It sends HTTP requests and gets metadata from web services: MusicBrainz, the Cover Art Archive, Discogs, LRCLIB and AcoustID. It also has a WebSocket client and a search for programs on the local network. It uses `dc_base`. libcurl sends the requests and nlohmann/json reads the responses. Both are private dependencies: the public headers do not include their headers.
 
 The build option `DC_WITH_NET` is ON by default. Set it to OFF to build core without `dc_net` and without libcurl. Then `dc_client`, `dc_server`, `dc_object` and `dc_obs` are not built, because they use `dc_net`.
 
@@ -15,6 +15,7 @@ The build option `DC_WITH_NET` is ON by default. Set it to OFF to build core wit
 | `deckcast/net/discogs.hpp` | `DiscogsClient`, `parse_discogs_release` and `discogs_clean_name` |
 | `deckcast/net/lyrics.hpp` | `LrclibClient`, `Lyrics`, `LyricLine`, `LyricWord` and `parse_lrc` |
 | `deckcast/net/websocket.hpp` | `WebSocket`, `WebSocketOptions` and `connect_websocket` |
+| `deckcast/net/local_service.hpp` | `LocalAnnouncer`, `find_local_services`, `LocalService` and `LocalNetwork` |
 
 These functions are not for the audio thread, because they wait for the network. Use them on a worker thread.
 
@@ -24,7 +25,7 @@ These functions are not for the audio thread, because they wait for the network.
 
 - `send()` fails with `io` only when no response arrives: a DNS, connection, TLS or timeout failure, or a body larger than `max_body`. A status of 400 or more is a response, not a failure.
 - The client follows redirects (5 by default). `final_url` is the URL after the redirects, and `headers` are the headers of the last response.
-- libcurl uses the proxy settings of the environment (`http_proxy`, `https_proxy` and `no_proxy`).
+- libcurl uses the proxy settings of the environment (`http_proxy`, `https_proxy` and `no_proxy`). `use_proxy = false` turns them off, for a server on the local network.
 - One libcurl client sends one request at a time. Requests from more than one thread wait for each other. To send requests in parallel, make more than one client.
 
 `download(request, file)` writes the body of a GET request to a file, for bodies that are too large for memory (`max_body` does not apply).
@@ -56,6 +57,24 @@ TLS needs OpenSSL. `has_tls()` tells if the build has it. Without it, a connecti
 `CurlClientOptions::pinned_key` is the same rule for HTTP requests. A libcurl that cannot do it gives `unsupported` for each request.
 
 `WebSocket` is an interface, so that a test can give a client that plays a script. `dc_obs` uses it to control OBS.
+
+## Search on the local network
+
+A program tells the local network that it is there, and a different program finds it with no server and no address. The two sides use multicast DNS (RFC 6762) and DNS-SD (RFC 6763), as printers and media players do. Thus the usual network tools also show the DeckCast programs.
+
+```cpp
+const auto announcer = dc::net::LocalAnnouncer::start({"Vox on BAR-PC", "_deckcast._tcp", "deckcast-3f2a", 8650, texts, ""});
+for (const auto& service : dc::net::find_local_services("_deckcast._tcp")) {
+    connect_to(service.address, service.port);
+}
+```
+
+- **Announcer.** `LocalAnnouncer` answers on UDP port 5353 on a thread of its own. It shares the port with the service of the operating system. It looks for new network connections of the computer after some seconds. Its end tells the network that the service ended.
+- **Search.** `find_local_services()` sends its question from a free port again and again. The programs answer directly to this port. It waits for the complete time, because an answer can come late.
+- **Trust.** Each computer on the network can answer with false values. Use a result only as a hint, and test the key of the server when you connect.
+- **Names.** The announcer does not test if a different computer uses its name. Make the name and the host name unique, for example with a part of the key.
+- **IPv4 only.** The search does not use IPv6.
+- **Blocked networks.** Some guest networks do not send multicast messages. The program must then get the address in a different way.
 
 ## Release model
 
@@ -142,9 +161,11 @@ The service tests use `FakeHttpClient` in `libs/net/tests/fake_http.hpp`. It giv
 
 The libcurl tests start an HTTP server on 127.0.0.1 in the test process. `CurlDownload.*` checks downloads to a file, a resume of a `.part` file, a server that ignores the range, a missing file and a stop. They are skipped on Windows, because the test server uses POSIX sockets.
 
+- `dns_message_test` checks the DNS messages, names with pointers, and damaged messages.
+- `local_service_test` checks the answers with no network. It also runs an announcer and a search on the loopback interface.
 - `websocket_frame_test` checks the frames against the examples of RFC 6455, all the length forms, and frames that break the protocol.
 - `websocket_test` runs a WebSocket server on 127.0.0.1 in the test. It checks the handshake, pings, messages in parts, the close code, and bad handshakes.
 
 ## Benchmarks
 
-`dc_net_bench` measures the disc ID, the reading of an AcoustID lookup with 10 results, the reading of a MusicBrainz release with 40 tracks, the ranking of 25 releases, and the reading of 200 lines of LRC.
+`dc_net_bench` measures the disc ID, the reading of an AcoustID lookup with 10 results, the reading of a MusicBrainz release with 40 tracks, the ranking of 25 releases, the reading of 200 lines of LRC, and the answer to a search on the local network.

@@ -1,8 +1,12 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 The DeckCast authors
+#include <deckcast/base/file_bytes.hpp>
 #include <deckcast/server/http.hpp>
 
 #include <gtest/gtest.h>
+
+#include <filesystem>
+#include <string_view>
 
 namespace dc::server {
 namespace {
@@ -52,6 +56,28 @@ TEST(Http, MakesReplies) {
     EXPECT_EQ(error.body, R"({"code":"not_found","message":"No asset."})");
     EXPECT_EQ(HttpReply::empty().status, 204);
     EXPECT_EQ(HttpReply::json("[]", 201).status, 201);
+}
+
+/// The header "Range" selects a part of the file. A mistake in it gives the whole file.
+TEST(Http, SendsAPartOfAFile) {
+    const auto file = std::filesystem::temp_directory_path() / "dc_http_part.bin";
+    ASSERT_TRUE(write_file_atomic(file, std::string_view("0123456789")).ok());
+    HttpRequest request;
+    const HttpReply whole = HttpReply::of_file(request, file);
+    EXPECT_EQ(whole.status, 200);
+    EXPECT_EQ(whole.file->length, 0U);
+    request.headers = {{"range", "bytes=4-"}};
+    const HttpReply part = HttpReply::of_file(request, file);
+    EXPECT_EQ(part.status, 206);
+    EXPECT_EQ(part.file->offset, 4U);
+    EXPECT_EQ(part.file->length, 6U);
+    EXPECT_EQ(part.headers.back().second, "bytes 4-9/10");
+    request.headers = {{"range", "bytes=10-"}};
+    EXPECT_EQ(HttpReply::of_file(request, file).status, 416);
+    request.headers = {{"range", "bytes=x"}};
+    EXPECT_EQ(HttpReply::of_file(request, file).status, 200);
+    std::filesystem::remove(file);
+    EXPECT_EQ(HttpReply::of_file(request, file).status, 404);
 }
 
 }  // namespace

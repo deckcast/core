@@ -9,6 +9,7 @@
 #include <deckcast/client/server_link.hpp>
 #include <deckcast/client/shared_clock.hpp>
 
+#include <atomic>
 #include <chrono>
 #include <deque>
 #include <functional>
@@ -60,6 +61,13 @@ public:
     /// Gives the cause of the last failure, or an empty text.
     [[nodiscard]] std::string message() const;
 
+    /// Gives the close code that the server sent at the end of the last connection, or 0. 4401 is a token that the
+    /// server does not accept. An event can read it.
+    [[nodiscard]] u16 close_code() const noexcept { return close_code_; }
+
+    /// Changes the address, for a server that has a new one. The next try uses it.
+    void move_to(std::string url);
+
     /// Gives the clock of the server.
     [[nodiscard]] const SharedClock& clock() const noexcept { return clock_; }
 
@@ -76,6 +84,7 @@ private:
     LiveSettings settings_;
     LiveEvents events_;
     SharedClock clock_;
+    std::atomic<u16> close_code_{0};
     mutable std::mutex mutex_;
     std::deque<std::string> outgoing_;
     LinkState state_{LinkState::off};
