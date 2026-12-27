@@ -54,6 +54,8 @@ class SaveDialog : public ui::Dialog {
 public:
     /// Gives the problem on the screen, or an empty text.
     [[nodiscard]] const std::string& problem() const noexcept { return problem_; }
+    /// Shows a problem above the content, for example when a dialog opens again after a save on a worker thread failed.
+    void show_problem(std::string problem);
 
 protected:
     /// Makes the dialog with its title, its width in logical pixels and the text of the Save button.

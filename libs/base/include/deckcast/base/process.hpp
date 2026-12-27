@@ -49,6 +49,9 @@ enum class ElevatedStart : u8 {
 /// Gives the path of the program file that runs now, or an empty path when the system does not tell it.
 [[nodiscard]] std::filesystem::path current_program();
 
+/// Gives the name of the computer for people: COMPUTERNAME, HOSTNAME, /etc/hostname, or "host".
+[[nodiscard]] std::string computer_name();
+
 /// Gives a text in single quotes for a POSIX shell.
 [[nodiscard]] std::string shell_quote(std::string_view text);
 

@@ -59,18 +59,23 @@ SaveDialog::SaveDialog(std::string title, f32 width, std::string save_label) : u
     add_checked_button(std::move(save_label), [this] { return try_save(); }, ui::DialogButton::accept);
 }
 
-/// The notice changes the height of the content, so the root needs a new layout.
+/// Closes the dialog only without a problem.
 bool SaveDialog::try_save() {
-    problem_ = save();
+    show_problem(save());
+    return problem_.empty();
+}
+
+/// The notice changes the height of the content, so the root needs a new layout.
+void SaveDialog::show_problem(std::string problem) {
+    problem_ = std::move(problem);
     if (problem_.empty()) {
-        return true;
+        return;
     }
     notice_->set_text(problem_);
     notice_->set_visible(true);
     if (root() != nullptr) {
         relayout(*root());
     }
-    return false;
 }
 
 /// Puts the form in the content.
