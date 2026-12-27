@@ -7,3 +7,4 @@
 *.user
 compile_commands.json
 __pycache__/
+*.whl
