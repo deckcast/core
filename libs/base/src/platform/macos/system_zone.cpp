@@ -4,6 +4,7 @@
 
 #include <CoreFoundation/CoreFoundation.h>
 
+#include <array>
 #include <map>
 #include <mutex>
 #include <string>
@@ -38,6 +39,19 @@ const void* find_system_zone(std::string_view name) {
 s64 system_zone_offset_s(const void* zone, s64 utc_s) {
     const auto at = static_cast<CFAbsoluteTime>(utc_s) - kCFAbsoluteTimeIntervalSince1970;
     return static_cast<s64>(CFTimeZoneGetSecondsFromGMT(static_cast<CFTimeZoneRef>(zone), at));
+}
+
+/// The longest IANA name has 32 bytes.
+std::string local_zone_name() {
+    CFTimeZoneRef zone = CFTimeZoneCopySystem();
+    if (zone == nullptr) {
+        return {};
+    }
+    std::array<char, 128> name{};
+    const bool copied = CFStringGetCString(CFTimeZoneGetName(zone), name.data(), static_cast<CFIndex>(name.size()),
+                                           kCFStringEncodingUTF8);
+    CFRelease(zone);
+    return copied ? std::string(name.data()) : std::string();
 }
 
 }  // namespace dc::detail

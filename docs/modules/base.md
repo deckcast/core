@@ -47,7 +47,7 @@
 
 ## Time zones and repeat times
 
-`TimeZone::find()` takes `UTC`, a fixed offset such as `+02:00`, or an IANA name such as `Europe/London`. `offset_s()`, `to_local_s()` and `to_utc_s()` change between UTC and local time. A local time that does not exist gives the time of the clock change. A local time that occurs two times gives the first one.
+`TimeZone::find()` takes `UTC`, a fixed offset such as `+02:00`, or an IANA name such as `Europe/London`. `TimeZone::local()` gives the time zone of this computer. `offset_s()`, `to_local_s()` and `to_utc_s()` change between UTC and local time. A local time that does not exist gives the time of the clock change. A local time that occurs two times gives the first one.
 
 IANA names need a source of zones. CMake selects it:
 

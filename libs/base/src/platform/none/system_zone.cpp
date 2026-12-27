@@ -16,4 +16,9 @@ s64 system_zone_offset_s(const void* /*zone*/, s64 /*utc_s*/) {
     return 0;
 }
 
+/// Has no names.
+std::string local_zone_name() {
+    return {};
+}
+
 }  // namespace dc::detail

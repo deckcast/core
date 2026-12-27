@@ -25,6 +25,10 @@ public:
     /// Gives UTC.
     [[nodiscard]] static TimeZone utc();
 
+    /// Gives the time zone of this computer. A build with no time zone database gives the present offset, which does
+    /// not follow the change of the clocks.
+    [[nodiscard]] static TimeZone local();
+
     /// Gives the name, as find() took it.
     [[nodiscard]] const std::string& name() const noexcept { return name_; }
 

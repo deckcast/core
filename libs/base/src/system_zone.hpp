@@ -8,6 +8,7 @@
 
 #include <deckcast/base/types.hpp>
 
+#include <string>
 #include <string_view>
 
 namespace dc::detail {
@@ -20,5 +21,8 @@ extern const bool system_has_zones;
 
 /// Gives the offset from UTC of a zone of find_system_zone(), in seconds, at a UTC time in seconds since 1970.
 [[nodiscard]] s64 system_zone_offset_s(const void* zone, s64 utc_s);
+
+/// Gives the IANA name of the zone that the user selected in the system, or an empty text.
+[[nodiscard]] std::string local_zone_name();
 
 }  // namespace dc::detail
