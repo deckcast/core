@@ -289,4 +289,45 @@ void GuestSettings::apply(GuestDesk& desk) const {
     desk.messages.limits = messages;
 }
 
+/// The map binds the members of the new object only while it reads.
+GuestSettings GuestSettings::read(const Settings& from, std::string_view prefix) {
+    GuestSettings settings;
+    SettingsMap map;
+    settings.bind(map, prefix);
+    map.load(from);
+    settings.rules.blocked_words = words_of(from.get_string(std::string(prefix) + ".blocked_words", ""));
+    return settings;
+}
+
+/// The map binds variables, so it gets a copy.
+void GuestSettings::write(Settings& to, std::string_view prefix) const {
+    GuestSettings copy = *this;
+    SettingsMap map;
+    copy.bind(map, prefix);
+    map.save(to);
+    to.set(std::string(prefix) + ".blocked_words", lines_of(rules.blocked_words));
+}
+
+/// Ends each line, so that a new word can follow.
+std::string lines_of(const std::vector<std::string>& words) {
+    std::string text;
+    for (const std::string& word : words) {
+        text += word + "\n";
+    }
+    return text;
+}
+
+/// Splits at the line feed. The trim also removes the carriage return of Windows.
+std::vector<std::string> words_of(std::string_view text) {
+    std::vector<std::string> words;
+    while (!text.empty()) {
+        const usize end = std::min(text.find('\n'), text.size());
+        if (const auto word = text::trim(text.substr(0, end)); !word.empty()) {
+            words.emplace_back(word);
+        }
+        text.remove_prefix(std::min(end + 1, text.size()));
+    }
+    return words;
+}
+
 }  // namespace dc::venue

@@ -29,7 +29,7 @@ inline constexpr std::string_view guest_path = "/tonight";
 
 /// The options of the page.
 struct GuestSiteOptions {
-    std::string venue{"DeckCast"};  ///< The name of the venue, at the top of the page.
+    std::string venue{"DeckCast"};  ///< The name at the top of the page, for a night with no name of the venue.
     u32 accent{0x0b7a57};           ///< The color of the buttons, as 0xRRGGBB. White text must be easy to read on it.
     bool https{false};              ///< The server uses HTTPS. The browser then sends the key only over HTTPS.
     s64 new_phones{5};              ///< The number of new phones from one address in the time below.
@@ -76,8 +76,13 @@ public:
     /// Tells the guests that no song plays.
     void song_ended();
 
-    /// Changes the rules or the hours while the server runs. The function runs when no request uses the desk.
-    void change(const std::function<void(venue::GuestDesk&)>& change);
+    /// Changes the rules or the hours while the server runs. The function runs before the next request, on its thread.
+    /// Thus this call does not wait for the database, and the thread of a window can use it.
+    void change(std::function<void(venue::GuestDesk&)> change);
+
+    /// Changes the night and the name of the venue. With the night 0, the page tells that all the parts are closed. An
+    /// empty name gives the name of the options. The songs that played go away, because they are of the old night.
+    void set_night(venue::NightId night, std::string venue);
 
     /// Gives the number of phones that have the page open now.
     [[nodiscard]] usize phones_now();
@@ -118,6 +123,11 @@ private:
     /// Reads the shared data again when it is old. The mutex must be locked.
     [[nodiscard]] Result<void> refresh(s64 now_ms);
 
+    /// Runs a function before the next request. The mutex must not be locked.
+    void run_later(std::function<void()> work);
+    /// Locks the data for a request, and runs the functions that wait.
+    [[nodiscard]] std::unique_lock<std::mutex> lock_for_request();
+
     /// Counts a new phone of an address. Gives false when the address has too many. The mutex must be locked.
     [[nodiscard]] bool permits_new_phone(const std::string& address, s64 now_ms);
 
@@ -128,12 +138,17 @@ private:
     GuestSiteOptions options_;
     venue::SongSearch songs_;
     venue::SongSearch to_sing_;
-    std::mutex mutex_;  ///< Protects the stores, the desk and all the members below.
+    std::mutex mutex_;  ///< Protects the stores, the desk and the members up to venue_. A request keeps it while it
+                        ///< uses the database.
     Shared shared_;
     std::optional<PlayedSong> playing_;
     std::vector<PlayedSong> played_;               ///< The songs of tonight, the last one first.
-    std::map<std::string, s64> seen_;              ///< When each phone read the page last.
     std::map<std::string, std::vector<s64>> new_;  ///< The times of the new phones of each address.
+    std::string venue_;                            ///< The name at the top of the page.
+
+    std::mutex quick_mutex_;                      ///< Protects the members below. No thread keeps it for a long time.
+    std::vector<std::function<void()>> waiting_;  ///< The functions for the next request.
+    std::map<std::string, s64> seen_;             ///< When each phone read the page last.
 };
 
 }  // namespace dc::venue_web

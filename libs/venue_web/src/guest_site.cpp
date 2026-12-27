@@ -153,7 +153,11 @@ struct GuestSite::Body {
 
 /// Makes the texts of the two searches.
 GuestSite::GuestSite(const Sources& sources, GuestSiteOptions options)
-    : from_(sources), options_(std::move(options)), songs_(sources.songs), to_sing_(sources.to_sing) {
+    : from_(sources),
+      options_(std::move(options)),
+      songs_(sources.songs),
+      to_sing_(sources.to_sing),
+      venue_(options_.venue) {
     if (!options_.now) {
         options_.now = system_now;
     }
@@ -180,28 +184,61 @@ void GuestSite::add_routes(server::Router& router) {
 
 /// Keeps a limited number of songs.
 void GuestSite::song_started(PlayedSong song) {
-    const std::lock_guard lock(mutex_);
-    played_.insert(played_.begin(), song);
-    played_.resize(std::min(played_.size(), max_played));
-    playing_ = std::move(song);
+    run_later([this, song = std::move(song)] {
+        played_.insert(played_.begin(), song);
+        played_.resize(std::min(played_.size(), max_played));
+        playing_ = song;
+    });
 }
 
 /// The song stays in the songs that played.
 void GuestSite::song_ended() {
-    const std::lock_guard lock(mutex_);
-    playing_.reset();
+    run_later([this] { playing_.reset(); });
 }
 
 /// Reads the shared data again after the change.
-void GuestSite::change(const std::function<void(venue::GuestDesk&)>& change) {
-    const std::lock_guard lock(mutex_);
-    change(from_.desk);
-    shared_.read_ms = 0;
+void GuestSite::change(std::function<void(venue::GuestDesk&)> change) {
+    run_later([this, change = std::move(change)] {
+        change(from_.desk);
+        shared_.read_ms = 0;
+    });
+}
+
+/// The song that plays now stays, because it plays in the new night too.
+void GuestSite::set_night(venue::NightId night, std::string venue) {
+    run_later([this, night, venue = std::move(venue)] {
+        venue_ = venue.empty() ? options_.venue : venue;
+        if (from_.desk.night() != night) {
+            from_.desk.set_night(night);
+            played_.clear();
+            shared_.read_ms = 0;
+        }
+    });
+}
+
+/// The functions keep their order.
+void GuestSite::run_later(std::function<void()> work) {
+    const std::lock_guard lock(quick_mutex_);
+    waiting_.push_back(std::move(work));
+}
+
+/// Takes the functions first, so that a call of run_later() does not wait for them.
+std::unique_lock<std::mutex> GuestSite::lock_for_request() {
+    std::unique_lock lock(mutex_);
+    std::vector<std::function<void()>> waiting;
+    {
+        const std::lock_guard quick(quick_mutex_);
+        waiting.swap(waiting_);
+    }
+    for (const auto& work : waiting) {
+        work();
+    }
+    return lock;
 }
 
 /// Forgets the phones that closed the page.
 usize GuestSite::phones_now() {
-    const std::lock_guard lock(mutex_);
+    const std::lock_guard lock(quick_mutex_);
     const s64 oldest = options_.now() - on_page_ms;
     std::erase_if(seen_, [oldest](const auto& phone) { return phone.second < oldest; });
     return seen_.size();
@@ -233,7 +270,10 @@ server::Handler GuestSite::act(Action action) {
             return HttpReply::error(400, "no_key", "The browser sent no key. Permit cookies for this page.");
         }
         const s64 now_ms = options_.now();
-        const std::lock_guard lock(mutex_);
+        const auto lock = lock_for_request();
+        if (from_.desk.night() == 0) {
+            return json_reply({{"answer", word_of(GuestAnswer::closed)}, {"id", 0}, {"wait_ms", 0}});
+        }
         auto known = from_.desk.find(key);
         if (!known) {
             return HttpReply::error(known.error());
@@ -345,12 +385,15 @@ HttpReply GuestSite::state(const HttpRequest& request) {
     const s64 now_ms = options_.now();
     std::array<char, 8> accent{};
     std::snprintf(accent.data(), accent.size(), "#%06x", static_cast<unsigned>(options_.accent & 0xffffffU));
-    Json out{{"venue", options_.venue}, {"accent", accent.data()}};
-
-    const std::lock_guard lock(mutex_);
-    if (seen_.size() < most_entries || seen_.contains(key)) {
-        seen_[key] = now_ms;
+    {
+        const std::lock_guard lock(quick_mutex_);
+        if (seen_.size() < most_entries || seen_.contains(key)) {
+            seen_[key] = now_ms;
+        }
     }
+
+    const auto lock = lock_for_request();
+    Json out{{"venue", venue_}, {"accent", accent.data()}};
     if (auto ready = refresh(now_ms); !ready) {
         return HttpReply::error(ready.error());
     }
@@ -372,7 +415,7 @@ HttpReply GuestSite::state(const HttpRequest& request) {
     out["ask_name"] = from_.desk.rules().ask_name;
     for (venue::GuestPart* part : from_.desk.parts()) {
         const venue::GuestHours& hours = part->hours();
-        out["parts"][std::string(part->name())] = {{"open", hours.open_at(now_ms)},
+        out["parts"][std::string(part->name())] = {{"open", from_.desk.night() != 0 && hours.open_at(now_ms)},
                                                    {"on", hours.on},
                                                    {"opens_ms", hours.opens_ms},
                                                    {"closes_ms", hours.closes_ms}};

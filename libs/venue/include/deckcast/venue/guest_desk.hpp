@@ -9,6 +9,7 @@
 /// All times are in milliseconds since 1970-01-01 00:00 UTC. The rules do not read a clock.
 
 #include <deckcast/base/result.hpp>
+#include <deckcast/base/settings.hpp>
 #include <deckcast/base/settings_map.hpp>
 #include <deckcast/base/types.hpp>
 #include <deckcast/base/word_filter.hpp>
@@ -204,9 +205,21 @@ struct GuestSettings {
     /// Connects the settings to the settings of a program. The blocked words are a list, so they are not in the map.
     void bind(SettingsMap& map, std::string_view prefix);
 
+    /// Reads all the settings, with the blocked words. A missing or a wrong value gives the default.
+    [[nodiscard]] static GuestSettings read(const Settings& from, std::string_view prefix);
+
+    /// Writes all the settings, with the blocked words as one text with one word on each line.
+    void write(Settings& to, std::string_view prefix) const;
+
     /// Uses the settings for a page. The opening hours from the plan of the night do not change.
     void apply(GuestDesk& desk) const;
 };
+
+/// Gives the words as a text with one word on each line.
+[[nodiscard]] std::string lines_of(const std::vector<std::string>& words);
+
+/// Reads the lines of a text, without the empty ones and without the space around a word.
+[[nodiscard]] std::vector<std::string> words_of(std::string_view text);
 
 /// Blocks a phone. Its messages go away from the screens, and its requests go away from the list. Its singer stays,
 /// because the host decides about the singers.
@@ -249,8 +262,12 @@ public:
     /// Changes the rules.
     void set_rules(GuestRules rules);
 
-    /// Gives the night.
+    /// Gives the night, or 0 for no night.
     [[nodiscard]] NightId night() const noexcept { return night_; }
+
+    /// Changes the night. A phone is then new, because the names and the blocks are for one night. With the night 0,
+    /// all the parts are closed.
+    void set_night(NightId night) noexcept { night_ = night; }
 
     /// Gives the rules.
     [[nodiscard]] const GuestRules& rules() const noexcept { return rules_; }
