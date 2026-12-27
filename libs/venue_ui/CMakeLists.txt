@@ -1,11 +1,14 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # dc_venue_ui: the screens of the venue kit, which Floor and Vox share. Layer 5: it uses dc_venue and dc_app.
 
-# The page of the screens needs dc_venue_screens, which is not there without the network.
+# The page of the screens and the frame of the programs need dc_venue_screens, which is not there
+# without the network.
 if(DC_LIB_venue_screens)
-  set(_dc_screens_sources src/screen_preview.cpp src/screens_link.cpp src/screens_page.cpp)
+  set(_dc_screens_sources src/screen_preview.cpp src/screens_link.cpp src/screens_page.cpp
+    src/venue_program.cpp)
   set(_dc_screens_deps deckcast::venue_screens)
-  set(_dc_screens_tests tests/screen_preview_test.cpp tests/screens_golden_test.cpp tests/screens_page_test.cpp)
+  set(_dc_screens_tests tests/screen_preview_test.cpp tests/screens_golden_test.cpp tests/screens_page_test.cpp
+    tests/venue_program_test.cpp)
   set(_dc_screens_benchmarks bench/screens_page_bench.cpp)
 else()
   set(_dc_screens_sources "")
@@ -55,7 +58,8 @@ foreach(target dc_venue_ui_tests dc_venue_ui_bench)
   endif()
 endforeach()
 if(TARGET dc_venue_ui_tests)
-  target_include_directories(dc_venue_ui_tests PRIVATE ${PROJECT_SOURCE_DIR}/libs/ui/tests)
+  target_include_directories(dc_venue_ui_tests PRIVATE
+    ${PROJECT_SOURCE_DIR}/libs/ui/tests ${PROJECT_SOURCE_DIR}/libs/ui/src)
   target_compile_definitions(dc_venue_ui_tests PRIVATE
     DC_VENUE_UI_GOLDEN_DIR="${CMAKE_CURRENT_SOURCE_DIR}/tests/golden")
 endif()

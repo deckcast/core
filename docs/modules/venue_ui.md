@@ -16,6 +16,7 @@ This version has the page of the night, the page of the filler music, the two sc
 | `deckcast/venue_ui/screens_page.hpp` | `ScreensPage`: adds the screens of the room, selects what they show and sends messages |
 | `deckcast/venue_ui/screen_preview.hpp` | `ScreenPreview`: a small picture of what a screen shows |
 | `deckcast/venue_ui/screens_link.hpp` | `ScreensLink`: reads and changes the screens on a worker thread |
+| `deckcast/venue_ui/venue_program.hpp` | `VenueProgram` and `VenueWindow`: the frame of Floor and Vox |
 | `deckcast/venue_ui/night_text.hpp` | `VenueClock`, and the names and sentences of the screens |
 
 ## Add the page to a program
@@ -104,6 +105,16 @@ page_ = std::make_unique<dc::venue_ui::ScreensPage>(
 - The staff adds a screen with the code that it shows. A wrong code opens the dialog again with the reason.
 - The page shows only the number of the new screens, not their names, because a computer on the network can send any name.
 - The picture is a sample. It shows the places of the zones and does not play the video.
+
+## Program frame
+
+`VenueProgram` is the `Application` of Floor and Vox, and `VenueWindow` is their main window. A program gives only its `VenueProgramInfo`: the name, the port and the choices for the screens.
+
+1. The program starts the `ScreenService` in `user_data_folder()/<program>/screens`. When the service cannot start, the window opens and shows the reason.
+2. The window has the page of the screens, the usual commands of a program and the lock of the screen. A program derives `VenueWindow` to add its pages.
+3. The status bar shows the address that a person types on a screen when the network blocks the search.
+
+The option `--port N` replaces the port.
 
 ## Threads
 

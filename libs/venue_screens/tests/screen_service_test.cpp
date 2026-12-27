@@ -40,6 +40,15 @@ TEST(ScreenService, NeedsAFolder) {
     std::filesystem::remove(file);
 }
 
+/// The service in memory has all the functions, but no port.
+TEST(ScreenService, WorksWithoutANetwork) {
+    const auto service = ScreenService::offline({ScreenShow::video, {}});
+    ASSERT_TRUE(service.ok()) << service.error().message;
+    EXPECT_EQ(service.value()->port(), 0);
+    ASSERT_TRUE(service.value()->screens().set_room({"The Blue Note", "", ""}).ok());
+    EXPECT_EQ(service.value()->screens().view(0).value().room.name, "The Blue Note");
+}
+
 /// The complete way over an encrypted connection: a screen finds the program, a person types its code, and the screen
 /// shows the choice. A route of a different part works on the same server.
 TEST(ScreenService, ControlsAScreen) {

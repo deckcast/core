@@ -42,6 +42,10 @@ public:
     [[nodiscard]] static Result<std::unique_ptr<ScreenService>> start(const ScreenServiceSettings& settings,
                                                                       const AddRoutes& add_routes = {});
 
+    /// Makes the service in memory with no port and no network, for a picture of the program and for tests. No screen
+    /// can connect.
+    [[nodiscard]] static Result<std::unique_ptr<ScreenService>> offline(const ScreenChoice& first);
+
     /// Closes the port, then all the other parts.
     ~ScreenService();
 
@@ -51,12 +55,15 @@ public:
     /// Gives the screens.
     [[nodiscard]] RoomScreens& screens() noexcept { return *screens_; }
 
-    /// Gives the TCP port.
-    [[nodiscard]] u16 port() const noexcept { return web_->port(); }
+    /// Gives the TCP port, or 0 for a service with no port.
+    [[nodiscard]] u16 port() const noexcept { return web_ ? web_->port() : 0; }
 
 private:
     /// Only start() makes the service.
     ScreenService() = default;
+
+    /// Opens the database and makes the desk and the screens. key is the fingerprint of the key of the server.
+    [[nodiscard]] Result<void> open(const db::Config& database, const ScreenServiceSettings& settings, std::string key);
 
     // Each part uses the parts above it.
     std::unique_ptr<db::ConnectionPool> pool_;
