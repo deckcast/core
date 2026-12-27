@@ -38,3 +38,9 @@ race:libdbus-1.so
 # between operator new and operator delete inside the library. The stacks have only ONNX Runtime frames
 # below the allocator.
 race:libonnxruntime.so
+
+# The OpenSSL library of vcpkg is not built with ThreadSanitizer. Its table of algorithms (crypto/hashtable) copies a
+# key, then shares it through an atomic pointer that ThreadSanitizer cannot see. Thus the first random numbers of two
+# threads give a report. An OpenSSL 3.6.5 that is built with ThreadSanitizer gives no report: 0 of 1,200 runs of 16
+# threads with RAND_bytes(), and 611 of 1,200 runs without it.
+race:match_key
