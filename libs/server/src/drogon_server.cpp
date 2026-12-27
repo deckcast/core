@@ -204,6 +204,14 @@ HttpRequest from_drogon(const HttpRequestPtr& in) {
     for (const auto& [name, value] : in->headers()) {  // The names have lower-case letters.
         out.headers.emplace_back(name, value);
     }
+    // Drogon takes the cookies out of the headers. Put them back, so that a handler sees what the browser sent.
+    std::string cookies;
+    for (const auto& [name, value] : in->cookies()) {
+        cookies.append(cookies.empty() ? "" : "; ").append(name).append("=").append(value);
+    }
+    if (!cookies.empty()) {
+        out.headers.emplace_back("cookie", std::move(cookies));
+    }
     out.body = std::string_view(in->bodyData(), in->bodyLength());
     out.owner = in;
     return out;

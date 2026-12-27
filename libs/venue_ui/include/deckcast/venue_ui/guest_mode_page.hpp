@@ -10,6 +10,7 @@
 #include <deckcast/base/settings_map.hpp>
 #include <deckcast/base/types.hpp>
 #include <deckcast/ui/ui.hpp>
+#include <deckcast/venue/song_search.hpp>
 #include <deckcast/venue/song_source.hpp>
 
 #include <functional>
@@ -20,6 +21,10 @@
 #include <vector>
 
 namespace dc::venue_ui {
+
+namespace detail {
+class IdTable;
+}  // namespace detail
 
 /// All the settings of guest mode.
 struct GuestModeOptions {
@@ -62,9 +67,7 @@ private:
 
     GuestModeOptions options_;
     Actions actions_;
-    std::vector<s64> tracks_;  ///< The tracks of the rows.
-    std::shared_ptr<ui::StringTableModel> rows_;
-    ui::Table* table_{nullptr};
+    detail::IdTable* table_{nullptr};  ///< The songs of the guests. The IDs are the tracks.
     ui::Label* status_{nullptr};
     ui::Button* start_button_{nullptr};
     ui::Button* pin_button_{nullptr};
@@ -98,19 +101,13 @@ public:
     void search(std::string_view text);
 
 private:
-    /// One song with the text for the search.
-    struct Entry {
-        const venue::PoolSong* song;  ///< The song in the pool.
-        std::string key;              ///< The title and the artist in lower case.
-    };
-
     /// Adds the selected song to the list.
     void pick();
     /// Shows the number of songs that the guest can select, and the songs that wait.
     void refresh();
 
     Options options_;
-    std::vector<Entry> entries_;                 ///< All the songs, in the order of their titles.
+    venue::SongSearch songs_;                    ///< The search in the pool.
     std::vector<const venue::PoolSong*> found_;  ///< The songs of the rows.
     std::optional<venue::PoolSong> playing_;
     std::shared_ptr<ui::StringTableModel> rows_;

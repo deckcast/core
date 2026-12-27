@@ -2,7 +2,7 @@
 
 `dc_venue_ui` is layer 5 of core and the screen library of the `venue` kit. It holds the screens that Floor and Vox share. It uses `dc_venue` for the rules and the data, and `dc_app` and `dc_ui` for the window.
 
-This version has the page of the night, the page of the filler music, the two screens of guest mode and the page of the screens in the room. The guest page on the phones and the quiz come with their rules.
+This version has the page of the night, the page of the filler music, the two screens of guest mode, the page of the screens in the room, and the staff page for the phones of the guests. The quiz comes with its rules.
 
 ## Contents
 
@@ -13,6 +13,7 @@ This version has the page of the night, the page of the filler music, the two sc
 | `deckcast/venue_ui/night_link.hpp` | `NightLink`: reads and writes the shared database on a worker thread |
 | `deckcast/venue_ui/filler_page.hpp` | `FillerPage`: the filler music and its rules. `FillerOptions` and `filler_text` |
 | `deckcast/venue_ui/guest_mode_page.hpp` | `GuestModePage` for the staff and `GuestScreen` for the guests. `GuestModeOptions` |
+| `deckcast/venue_ui/guest_page.hpp` | `GuestPage`: the staff page for the phones of the guests. `GuestLink`, `GuestStores` and `GuestInbox` |
 | `deckcast/venue_ui/screens_page.hpp` | `ScreensPage`: adds the screens of the room, selects what they show and sends messages |
 | `deckcast/venue_ui/screen_preview.hpp` | `ScreenPreview`: a small picture of what a screen shows |
 | `deckcast/venue_ui/screens_link.hpp` | `ScreensLink`: reads and changes the screens on a worker thread |
@@ -80,6 +81,23 @@ All the persons at one screen are one guest for the limits, because the program 
 
 The program must obey `max_volume` and `with_plan`. For `with_plan`, use `venue::guests_select()`. Make a new `GuestScreen` when the song pool changes.
 
+## Guest page on phones
+
+`GuestPage` is the staff side of [dc_venue_web](venue_web.md). It has the switches of what guests can do, the address with a QR code, the messages that wait, and the limits.
+
+1. Give the page two stores that no other part of the program uses: a `GuestStore` and a `RequestStore`.
+2. In `save()`, save the settings and apply them to the site: `site.change([&](GuestDesk& desk) { settings.apply(desk); })`. The settings map does not have the blocked words, so save them apart.
+3. Call `show_night()` when the night changes, and `show_address()` when the server starts or stops. Use the IP address of the computer, because many phones do not find a computer by its name.
+4. Call `tick()` and `show_phones(site.phones_now())` each second.
+
+Rules for the messages:
+
+- A message goes on the screens only after a click on "Show". "Take off the screens" removes it.
+- A message with a blocked word or a link is hidden, with its name. The staff must read it before "Show" works.
+- The selection stays on the same message when the list changes.
+- When two persons answer the same message, the first answer stays, and the second person sees a notice.
+- "Block phone" asks first. The messages and the song requests of the phone go away, and its songs to sing stay.
+
 ## Screens in the room
 
 `ScreensPage` controls the screen players of the venue. The rules and the connection are in [dc_venue_screens](venue_screens.md). A build without the network (`DC_WITH_NET=OFF`) does not have the page.
@@ -119,7 +137,7 @@ The option `--port N` replaces the port.
 
 ## Threads
 
-`NightLink` is a `StoreLink`: it does all the database work on a worker thread, and the edits run in the order of the calls. Refer to [db.md](db.md). `ScreensLink` is a `StoreLink` that reads the screens at each poll. The page of the night reads the plan again only when a program changed a night or a series, or after ten minutes. When the connection is lost, the page shows one notice until the connection is back.
+`NightLink` and `GuestLink` are `StoreLink` classes. `NightLink` does all the database work on a worker thread, and the edits run in the order of the calls. Refer to [db.md](db.md). `ScreensLink` is a `StoreLink` that reads the screens at each poll. The page of the night reads the plan again only when a program changed a night or a series, or after ten minutes. When the connection is lost, the page shows one notice until the connection is back.
 
 ## Tests
 

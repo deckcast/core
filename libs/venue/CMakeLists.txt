@@ -3,6 +3,8 @@
 
 dc_add_library(venue
   SOURCES
+    src/guest_desk.cpp
+    src/guest_store.cpp
     src/mix_player.cpp
     src/night.cpp
     src/night_series.cpp
@@ -13,13 +15,17 @@ dc_add_library(venue
     src/singer_store.cpp
     src/singers.cpp
     src/song_pool.cpp
+    src/song_search.cpp
     src/song_source.cpp
     src/venue_player.cpp
     src/venue_store.cpp
   DEPS
     deckcast::base
     deckcast::db
+    deckcast::library
   TESTS
+    tests/guest_desk_test.cpp
+    tests/guest_store_test.cpp
     tests/mix_player_test.cpp
     tests/night_test.cpp
     tests/night_series_store_test.cpp
@@ -29,6 +35,7 @@ dc_add_library(venue
     tests/singer_store_test.cpp
     tests/singers_test.cpp
     tests/song_pool_test.cpp
+    tests/song_search_test.cpp
     tests/song_source_test.cpp
     tests/venue_player_test.cpp
   TEST_LOCK database_servers

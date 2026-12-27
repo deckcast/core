@@ -2,9 +2,9 @@
 // Copyright (C) 2026 The DeckCast authors
 #include <deckcast/venue_ui/guest_mode_page.hpp>
 
+#include "id_table.hpp"
 #include "setting_fields.hpp"
 
-#include <deckcast/base/text.hpp>
 #include <deckcast/venue_ui/night_text.hpp>
 
 #include <algorithm>
@@ -18,28 +18,6 @@ namespace {
 std::vector<ui::Column> song_columns() {
     return {{"Title", 160, 1, ui::TextAlign::left, false, false},
             {"Artist", 140, 1, ui::TextAlign::left, false, false}};
-}
-
-/// Tells if a text has each of the words.
-bool has_words(std::string_view text, const std::vector<std::string>& words) {
-    return std::ranges::all_of(words, [&](const std::string& w) { return text.find(w) != std::string_view::npos; });
-}
-
-/// Gives the words of a text in lower case.
-std::vector<std::string> words_of(std::string_view text) {
-    std::vector<std::string> words;
-    std::string word;
-    for (const char c : text) {
-        if (!text::is_trim_space(c)) {
-            word.push_back(text::ascii_lower(c));
-        } else if (!word.empty()) {
-            words.push_back(std::exchange(word, {}));
-        }
-    }
-    if (!word.empty()) {
-        words.push_back(std::move(word));
-    }
-    return words;
 }
 
 /// Gives a number of songs, for example "1 song" or "3 songs".
@@ -85,16 +63,14 @@ void GuestModePage::build_list(ui::Stack& column) {
     column.emplace<ui::Panel>("Guest mode").set_body(std::move(head));
 
     auto body = std::make_unique<ui::Stack>(ui::Axis::vertical, 10.0F);
-    rows_ = std::make_shared<ui::StringTableModel>();
-    table_ = &body->emplace<ui::Table>(song_columns(), rows_, ui::SelectionMode::single);
+    table_ = &body->emplace<detail::IdTable>(song_columns());
     table_->set_accessible_name("Songs of the guests");
     table_->set_flex(1);
     table_->on_selection_change([this] { selection_changed(); });
     remove_button_ = &body->emplace<ui::Stack>(ui::Axis::horizontal, 8.0F).emplace<ui::Button>("Remove the song");
     remove_button_->on_click([this] {
-        const auto selected = table_->selected_rows();
-        if (!selected.empty() && selected.front() < tracks_.size()) {
-            actions_.remove(tracks_[selected.front()]);
+        if (const auto track = table_->selected_id()) {
+            actions_.remove(*track);
         }
     });
     auto& panel = column.emplace<ui::Panel>("Songs of the guests");
@@ -127,19 +103,13 @@ void GuestModePage::build_limits(ui::Stack& column) {
 
 /// Keeps the selection on the same song when the list changes.
 void GuestModePage::show(const std::vector<venue::GuestPick>& waiting, bool has_pin, usize pool_songs) {
-    const auto selected = table_->selected_rows();
-    const s64 track = !selected.empty() && selected.front() < tracks_.size() ? tracks_[selected.front()] : 0;
+    std::vector<s64> tracks;
     std::vector<std::vector<std::string>> rows;
-    tracks_.clear();
     for (const venue::GuestPick& p : waiting) {
         rows.push_back({p.song.title, p.song.artist});
-        tracks_.push_back(p.song.track);
+        tracks.push_back(p.song.track);
     }
-    rows_->set_rows(std::move(rows));
-    table_->rows_changed(root_.context());
-    const auto found = std::ranges::find(tracks_, track);
-    table_->select(root_.context(),
-                   found == tracks_.end() ? ui::RowList::no_row : static_cast<usize>(found - tracks_.begin()));
+    table_->set_rows(root_.context(), std::move(tracks), std::move(rows));
     selection_changed();
 
     status_->set_text(pool_songs == 0 ? "The song list is empty. Select a different list."
@@ -152,7 +122,7 @@ void GuestModePage::show(const std::vector<venue::GuestPick>& waiting, bool has_
 
 /// Uses the selection of the table.
 void GuestModePage::selection_changed() {
-    remove_button_->set_enabled(!table_->selected_rows().empty());
+    remove_button_->set_enabled(table_->selected_id().has_value());
 }
 
 /// Tells the guest what to do next.
@@ -170,14 +140,9 @@ const char* answer_text(venue::PickAnswer answer) noexcept {
     return "";
 }
 
-/// Makes the texts for the search one time.
+/// Shows all the songs at the start.
 GuestScreen::GuestScreen(ui::Root& root, ui::Stack& column, app::Post post, Options options)
-    : Page(root, std::move(post)), options_(std::move(options)) {
-    for (const venue::PoolSong& song : options_.pool.songs()) {
-        entries_.push_back({&song, text::ascii_lower(song.title + "\n" + song.artist)});
-    }
-    std::ranges::sort(entries_, {}, &Entry::key);
-
+    : Page(root, std::move(post)), options_(std::move(options)), songs_(options_.pool) {
     column.set_gap(12);
     auto& head = column.emplace<ui::Stack>(ui::Axis::horizontal, 8.0F).set_align(ui::Align::center);
     head.emplace<ui::Label>("Pick a song", ui::TextRole::display);
@@ -206,19 +171,12 @@ void GuestScreen::show(const std::optional<venue::PoolSong>& playing) {
     refresh();
 }
 
-/// Stops at the largest number of rows, because a guest types more letters and does not scroll far.
+/// Replaces the rows, and removes the selection.
 void GuestScreen::search(std::string_view text) {
-    const std::vector<std::string> words = words_of(text);
-    found_.clear();
+    found_ = songs_.find(text, max_rows);
     std::vector<std::vector<std::string>> rows;
-    for (const Entry& e : entries_) {
-        if (found_.size() == max_rows) {
-            break;
-        }
-        if (has_words(e.key, words)) {
-            found_.push_back(e.song);
-            rows.push_back({e.song->title, e.song->artist});
-        }
+    for (const venue::PoolSong* song : found_) {
+        rows.push_back({song->title, song->artist});
     }
     rows_->set_rows(std::move(rows));
     table_->rows_changed(root_.context());

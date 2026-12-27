@@ -146,13 +146,47 @@ CREATE INDEX venue_series_model ON venue_series (night_id);
 CREATE INDEX venue_series_made ON venue_series_night (night_id);
 )sql";
 
+// Version 4 has no foreign key from a message to its phone, because SQL Server refuses two cascade paths to one table.
+// The store removes the messages first.
+
+/// Version 4: the phones of the guests and their messages to the screens.
+constexpr std::string_view v4 = R"sql(
+{TABLE} venue_phone (
+    id {ID},
+    night_id BIGINT NOT NULL,
+    phone_key {TEXT}(100) NOT NULL,
+    guest_name {TEXT}(200) DEFAULT '' NOT NULL,
+    singer_id BIGINT DEFAULT 0 NOT NULL,
+    is_blocked INTEGER DEFAULT 0 NOT NULL,
+    UNIQUE (night_id, phone_key),
+    FOREIGN KEY (night_id) REFERENCES venue_night (id) ON DELETE CASCADE
+){END};
+
+{TABLE} venue_message (
+    id {ID},
+    night_id BIGINT NOT NULL,
+    phone_id BIGINT NOT NULL,
+    guest_name {TEXT}(200) DEFAULT '' NOT NULL,
+    message_text {TEXT}(200) NOT NULL,
+    at_ms BIGINT NOT NULL,
+    state INTEGER NOT NULL,
+    problem INTEGER NOT NULL,
+    changed_ms BIGINT NOT NULL,
+    FOREIGN KEY (night_id) REFERENCES venue_night (id) ON DELETE CASCADE
+){END};
+
+CREATE INDEX venue_message_state ON venue_message (night_id, state);
+CREATE INDEX venue_message_phone ON venue_message (phone_id, at_ms);
+)sql";
+
 }  // namespace
 
 /// Makes the steps one time, at the first use.
 std::span<const db::Migration> schema_of(db::Backend backend) {
     static const db::PortableSchema schema{{1, "nights, blocks, moments and handovers", v1, v1_indexes},
                                            {2, "singers, songs and turns", v2, v2_indexes},
-                                           {3, "series of nights", v3, v3_indexes}};
+                                           {3, "series of nights", v3, v3_indexes},
+                                           {4, "phones and messages of guests", v4, {}}};
     return schema.steps(backend);
 }
 

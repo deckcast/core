@@ -21,6 +21,8 @@ dc_add_library(venue_ui
   SOURCES
     src/filler_page.cpp
     src/guest_mode_page.cpp
+    src/guest_page.cpp
+    src/id_table.cpp
     src/night_link.cpp
     src/night_page.cpp
     src/night_text.cpp
@@ -31,6 +33,7 @@ dc_add_library(venue_ui
     deckcast::app
     deckcast::base
     deckcast::db
+    deckcast::library
     deckcast::ui
     deckcast::venue
     ${_dc_screens_deps}
@@ -38,6 +41,7 @@ dc_add_library(venue_ui
     tests/filler_page_test.cpp
     tests/golden_test.cpp
     tests/guest_mode_page_test.cpp
+    tests/guest_page_test.cpp
     tests/night_link_test.cpp
     tests/night_page_test.cpp
     tests/night_text_test.cpp

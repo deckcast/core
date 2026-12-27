@@ -7,14 +7,14 @@
 # For each library <name>, this file sets DC_LIB_<name> to ON or OFF. dc_base and dc_formats
 # are always ON, because they need no third-party library. DC_WITH_FFMPEG, DC_WITH_NET,
 # DC_WITH_NDI and DC_BUILD_UI still turn off dc_media, dc_net, dc_ndi, and dc_ui with dc_app and the screen libraries.
-# DC_WITH_NET also turns off dc_client, dc_server, dc_object, dc_obs and dc_venue_screens, which use dc_net. dc_disc_jobs needs FFmpeg and the network. dc_stems is built only with
+# DC_WITH_NET also turns off dc_client, dc_server, dc_object, dc_obs, dc_venue_screens and dc_venue_web, which use dc_net. dc_disc_jobs needs FFmpeg and the network. dc_stems is built only with
 # DC_WITH_STEMS=ON.
 
 set(DC_LIBRARIES "all" CACHE STRING
   "The core libraries to build: \"all\", or a list such as \"tags;ui\" or \"kit:library;ui\". CMake adds the libraries that they need.")
 
 # The libraries, and the libraries that each one needs.
-set(_dc_all_libraries base formats dsp fx media audio db tags library assets exchange broadcast venue analysis cd fs fs_jobs disc_jobs mastering dvd vcd sacd minidisc net client server object backup ndi obs control stems ui app venue_screens venue_ui broadcast_ui)
+set(_dc_all_libraries base formats dsp fx media audio db tags library assets exchange broadcast venue analysis cd fs fs_jobs disc_jobs mastering dvd vcd sacd minidisc net client server object backup ndi obs control stems ui app venue_screens venue_web venue_ui broadcast_ui)
 set(_dc_needs_dsp base)
 set(_dc_needs_fx base)
 set(_dc_needs_media base formats)
@@ -25,7 +25,7 @@ set(_dc_needs_library base db formats tags)
 set(_dc_needs_assets base db)
 set(_dc_needs_exchange base db library)
 set(_dc_needs_broadcast base db)
-set(_dc_needs_venue base db)
+set(_dc_needs_venue base db library)
 set(_dc_needs_analysis base dsp formats)
 set(_dc_needs_stems base dsp)  # Also dc_net, for the model download, when it is built.
 set(_dc_needs_cd base formats)
@@ -47,9 +47,10 @@ set(_dc_needs_obs base net)
 set(_dc_needs_control base)
 set(_dc_needs_ui base)
 set(_dc_needs_app ui base)
+set(_dc_needs_venue_web base client db library net server venue)
 # The page of the screens is not built without the network.
 set(_dc_needs_venue_screens base client db net server)
-set(_dc_needs_venue_ui app base db ui venue venue_screens)
+set(_dc_needs_venue_ui app base db library ui venue venue_screens)
 set(_dc_needs_broadcast_ui app base broadcast db ui)
 
 if(DC_LIBRARIES STREQUAL "all" OR DC_LIBRARIES STREQUAL "")
@@ -105,6 +106,7 @@ if(NOT DC_WITH_NET)
   set(DC_LIB_net OFF)
   set(DC_LIB_client OFF)
   set(DC_LIB_server OFF)
+  set(DC_LIB_venue_web OFF)
   set(DC_LIB_object OFF)
   set(DC_LIB_obs OFF)
   set(DC_LIB_venue_screens OFF)

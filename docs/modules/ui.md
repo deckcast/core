@@ -34,6 +34,7 @@ The build always compiles ThorVG from source (`cmake/ThorVG.cmake`). The vcpkg p
 | `deckcast/ui/surface.hpp` | `SoftwareSurface`: renders with the CPU into memory |
 | `deckcast/ui/image.hpp` | `Image`, `decode_image`, `scale_image`, `read_png`, `write_png`, `compare_images` |
 | `deckcast/ui/image_view.hpp` | `ImageView` and `ImageFit`: a picture, such as an album cover |
+| `deckcast/ui/qr_view.hpp` | `QrView`: a QR code that a phone can read, for example the address of a page |
 | `deckcast/ui/access.hpp` | `AccessNode`, `AccessUpdate`, `AccessTracker`, `AccessRequest`, `make_access_tree` |
 | `deckcast/ui/event.hpp` | `PointerEvent`, `KeyEvent`, `CompositionEvent`, `FileDropEvent`, `Key`, `Modifiers` |
 | `deckcast/ui/context.hpp` | `Context`: the theme, the font, the frame time and the repaint flags |

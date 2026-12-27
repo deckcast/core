@@ -43,6 +43,7 @@ dc_add_library(base
     src/path.cpp
     src/platform/${dc_base_zone_source}/system_zone.cpp
     src/process.cpp
+    src/qr_code.cpp
     src/registry.cpp
     src/repeat_rule.cpp
     src/report.cpp
@@ -55,6 +56,7 @@ dc_add_library(base
     src/text_format.cpp
     src/thread_pool.cpp
     src/time_zone.cpp
+    src/word_filter.cpp
   DEPS
     Threads::Threads
   PRIVATE_DEPS
@@ -81,6 +83,7 @@ dc_add_library(base
     tests/output_files_test.cpp
     tests/path_test.cpp
     tests/process_test.cpp
+    tests/qr_code_test.cpp
     tests/repeat_rule_test.cpp
     tests/report_test.cpp
     tests/result_test.cpp
@@ -92,11 +95,13 @@ dc_add_library(base
     tests/thread_pool_test.cpp
     tests/time_zone_test.cpp
     tests/types_test.cpp
+    tests/word_filter_test.cpp
   BENCHMARKS
     bench/crypto_bench.cpp
     bench/drives_bench.cpp
     bench/file_bytes_bench.cpp
     bench/job_bench.cpp
+    bench/qr_code_bench.cpp
     bench/report_bench.cpp
     bench/ring_buffer_bench.cpp
     bench/schedule_bench.cpp)

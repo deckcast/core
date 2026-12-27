@@ -157,6 +157,9 @@ TEST_F(WebServer, Requests) {
     const TempFile file("dc_web_server_requests.bin");
     file.write("0123456789");
     file_handler_ = [&file](const Caller&, const HttpRequest& request) {
+        if (request.query == "cookie") {
+            return HttpReply::json(std::string(request.header("cookie")));
+        }
         HttpReply reply;
         reply.content_type = "audio/flac";
         reply.file = FilePart{request.query == "missing" ? file.path / "none" : file.path};
@@ -190,6 +193,12 @@ TEST_F(WebServer, Requests) {
     const auto head = send("HEAD", url("/api/v1/status")).value();
     EXPECT_EQ(head.status, 200);
     EXPECT_EQ(head.body, "");
+
+    // A handler reads the cookies as each other header.
+    net::HttpRequest with_cookie;
+    with_cookie.url = url("/api/v1/file?cookie");
+    with_cookie.headers = {{"Authorization", "Bearer " + tokens_.reader}, {"Cookie", "a=1"}};
+    EXPECT_EQ(net::make_curl_client({})->send(with_cookie).value().body, "a=1");
 
     // The file server of the framework is off: a path outside the API never gives a file.
     for (const char* path : {"/", "/CMakeCache.txt", "/index.html", "/api/v1/%2e%2e/CMakeCache.txt"}) {
