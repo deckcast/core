@@ -130,7 +130,7 @@ The functions without a module still use `dc_schema_version`.
 
 ## Shared database
 
-All DeckCast programs (Air, Floor, Ripper, Label and Vox) can use one database. A station or a venue sets one database profile, and all the programs use it. Without a profile, the programs share one SQLite file of the user.
+All DeckCast programs (Air, Floor, Dub, Label, Vox and Keep) can use one database. A station or a venue sets one database profile, and all the programs use it. Without a profile, the programs share one SQLite file of the user.
 
 ### Profile
 
@@ -190,7 +190,7 @@ When one program changes a row of the shared database, the other programs must s
 | `module`, `entity`, `entity_id` | The row that changed, for example `library`, `track`, 42. |
 | `change_type` | 1: insert, 2: update, 3: remove. |
 | `changed_at_ms` | The time of the change, in ms since 1970 (UTC). |
-| `origin` | The program that made the change, for example `ripper`. |
+| `origin` | The program that made the change, for example `dub`. |
 
 ### Store link
 
