@@ -44,6 +44,8 @@ expect_permitted(ui base)
 expect_permitted(net base)
 expect_permitted(visual ui)
 expect_permitted(venue_ui venue)
+expect_permitted(venue_ui venue_screens)
+expect_permitted(venue_screens server)
 expect_permitted(venue_ui visual)
 expect_permitted(disc_ui app)
 

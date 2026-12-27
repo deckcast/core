@@ -1,6 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 The DeckCast authors
 #include <deckcast/base/process.hpp>
+
+#include <deckcast/base/folders.hpp>
+#include <deckcast/base/text.hpp>
 #include <deckcast/base/types.hpp>
 
 #if defined(_WIN32)
@@ -26,6 +29,7 @@
 
 #include <array>
 #include <filesystem>
+#include <fstream>
 #include <system_error>
 #include <thread>
 
@@ -364,6 +368,23 @@ std::filesystem::path current_program() {
     auto self = std::filesystem::read_symlink("/proc/self/exe", ec);
     return ec ? std::filesystem::path{} : self;
 #endif
+}
+
+/// Windows sets the first variable, and some shells export the second one.
+std::string computer_name() {
+    for (const char* variable : {"COMPUTERNAME", "HOSTNAME"}) {
+        if (auto value = environment_variable(variable); value && !value->empty()) {
+            return *value;
+        }
+    }
+    std::ifstream file("/etc/hostname");
+    std::string line;
+    if (file && std::getline(file, line)) {
+        if (const auto name = text::trim(line); !name.empty()) {
+            return std::string(name);
+        }
+    }
+    return "host";
 }
 
 /// Ends the quotes before each quote of the text, and starts them again after it.

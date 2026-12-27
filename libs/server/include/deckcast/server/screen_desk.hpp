@@ -43,6 +43,9 @@ struct ScreenInfo {
     bool current{false};                       ///< The screen shows its newest layout.
     s64 last_seen_ms{0};                       ///< The last connection, in ms since 1970. 0 for none.
     std::optional<client::ScreenState> state;  ///< The last state of a screen that is online.
+
+    /// Compares all members.
+    [[nodiscard]] bool operator==(const ScreenInfo&) const = default;
 };
 
 /// Pairs the screens, remembers them in the database, and sends each one its layout.

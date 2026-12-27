@@ -3,12 +3,12 @@
 #include <deckcast/assets/identity.hpp>
 #include <deckcast/base/folders.hpp>
 #include <deckcast/base/path.hpp>
+#include <deckcast/base/process.hpp>
 #include <deckcast/base/settings.hpp>
 #include <deckcast/base/types.hpp>
 
 #include <cctype>
 #include <chrono>
-#include <fstream>
 #include <mutex>
 #include <random>
 #include <system_error>
@@ -21,26 +21,6 @@ namespace {
 s64 now_ms() {
     return std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::system_clock::now().time_since_epoch())
         .count();
-}
-
-/// Gives the name of the computer for people: COMPUTERNAME, HOSTNAME, /etc/hostname, or "host".
-std::string computer_name() {
-    for (const char* variable : {"COMPUTERNAME", "HOSTNAME"}) {
-        if (auto value = environment_variable(variable); value && !value->empty()) {
-            return *value;
-        }
-    }
-    std::ifstream file("/etc/hostname");
-    std::string line;
-    if (file && std::getline(file, line)) {
-        while (!line.empty() && std::isspace(static_cast<unsigned char>(line.back())) != 0) {
-            line.pop_back();
-        }
-        if (!line.empty()) {
-            return line;
-        }
-    }
-    return "host";
 }
 
 /// Reads a host.json file. A missing file gives not_found.
