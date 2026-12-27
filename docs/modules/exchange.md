@@ -15,7 +15,7 @@ These functions are not for the audio thread, because they read and write files 
 | `deckcast/exchange/sam_broadcaster.hpp` | The database of SAM Broadcaster |
 | `deckcast/exchange/karma.hpp` | The database and playlist files of Karma |
 | `deckcast/exchange/mp3tag.hpp` | The CSV files of Mp3tag |
-| `deckcast/exchange/eac.hpp` | The extraction logs and CUE sheets of EAC and Ripper |
+| `deckcast/exchange/eac.hpp` | The extraction logs and CUE sheets of EAC and Dub |
 
 ## Formats
 
@@ -28,7 +28,7 @@ These functions are not for the audio thread, because they read and write files 
 | Karma `KDB.mdb` | Songs, categories and play history | No | Karma (for Vox) |
 | Karma playlist (`.kpl`) | One playlist | One playlist | Karma (for Vox) |
 | Mp3tag CSV | Tracks with their tags | Tracks with their tags | Mp3tag (for Label) |
-| EAC rip folder (`.log` and `.cue`) | The tracks of the rip with their tags | A playlist as a CUE sheet | Exact Audio Copy (for Ripper) |
+| EAC rip folder (`.log` and `.cue`) | The tracks of the rip with their tags | A playlist as a CUE sheet | Exact Audio Copy (for Dub) |
 
 Not in this version: the binary rekordbox database (`master.db`) and its device export (`export.pdb`), the cue points of Serato (they are in the tags of the audio files: `dc_tags` reads them, refer to [tags.md](tags.md)), the iTunes library XML, and Traktor.
 
@@ -174,7 +174,7 @@ The export writes the columns `Title;Artist;Album;Album Artist;Track;Disc;Year;G
 
 ## EAC
 
-Exact Audio Copy (EAC) keeps no library. For each CD, it writes the audio files, an extraction log (`.log`) and a CUE sheet (`.cue`) into one folder. Ripper writes the same two files.
+Exact Audio Copy (EAC) keeps no library. For each CD, it writes the audio files, an extraction log (`.log`) and a CUE sheet (`.cue`) into one folder. Dub writes the same two files.
 
 `import_eac_rip()` reads the log and the CUE sheet, and adds the tracks of the rip to the library:
 
@@ -194,7 +194,7 @@ auto report = dc::exchange::import_eac_rip(*library, "/music/Band/Album/Album.lo
 | CUE `CATALOG`, `REM DATE`, `REM GENRE` | The barcode, the date and the genre. |
 | Log `Track` number, the number of tracks | The track number and the track total. |
 
-`parse_eac_log()` also gives the drive, the read offset, and for each track the peak level, the test and copy CRCs, the AccurateRip confidence and "Copy OK". These rip results are not in the library. They come with the tables of Ripper. The parser reads logs in English only.
+`parse_eac_log()` also gives the drive, the read offset, and for each track the peak level, the test and copy CRCs, the AccurateRip confidence and "Copy OK". These rip results are not in the library. They come with the tables of Dub. The parser reads logs in English only.
 
 `export_cue_sheet()` writes a playlist as a CUE sheet with one `FILE` for each track: EAC can use it to write a CD. The playlist name is the album `TITLE`. When all the tracks have the same album artist, it is the album `PERFORMER`. A CD has at most 99 tracks.
 

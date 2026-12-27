@@ -13,7 +13,7 @@ The **Open source libraries** button on the left opens a second dialog. The seco
 
 ![The About box of DeckCast Label, dark](images/about-box-dark.png)
 
-![The About box of DeckCast Ripper, light](images/about-box-light.png)
+![The About box of DeckCast Dub, light](images/about-box-light.png)
 
 ![The open source libraries dialog](images/about-libraries-dark.png)
 

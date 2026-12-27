@@ -1,6 +1,6 @@
 # dc_mastering
 
-`dc_mastering` is layer 3 of core. It masters tracks and albums that are in memory, for example before Ripper writes a CD, or after Air or Floor records a set. It uses `dc_base`, `dc_dsp`, `dc_formats` and `dc_cd`. It also exports a mastered album as a DDP master for CD replication.
+`dc_mastering` is layer 3 of core. It masters tracks and albums that are in memory, for example before Dub writes a CD, or after Air or Floor records a set. It uses `dc_base`, `dc_dsp`, `dc_formats` and `dc_cd`. It also exports a mastered album as a DDP master for CD replication.
 
 The chain runs offline. It allocates and goes through the audio more than once, so do not use it on the audio thread. Use a worker thread.
 
