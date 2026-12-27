@@ -13,9 +13,7 @@
 
 #include <gtest/gtest.h>
 
-#include <atomic>
 #include <memory>
-#include <thread>
 #include <utility>
 
 namespace dc::venue::test {
@@ -28,23 +26,7 @@ std::unique_ptr<Store> open_store(const db::Config& config, const char* origin) 
     return store.ok() ? std::move(store).value() : nullptr;
 }
 
-/// Runs a function on two threads at the same time, one time with each argument, and gives how many of them gave true.
-template <class Store, class Function>
-int count_winners(Store& first, Store& second, Function&& function) {
-    std::atomic<int> waiting{2};
-    const auto run = [&](Store& store, bool& won) {
-        for (--waiting; waiting > 0;) {
-            std::this_thread::yield();
-        }
-        won = function(store);
-    };
-    bool first_won = false;
-    bool second_won = false;
-    std::thread other([&] { run(second, second_won); });
-    run(first, first_won);
-    other.join();
-    return int{first_won} + int{second_won};
-}
+using db::test::count_winners;
 
 /// Runs a test on one back end with the tables of dc_venue. SQLite uses a file, so that a test can open more than one
 /// store.

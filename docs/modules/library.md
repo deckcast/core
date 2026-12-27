@@ -1,6 +1,6 @@
 # dc_library
 
-`dc_library` is layer 3 of core. It keeps the music library in a `dc_db` database: tracks, playlists, crates, play history and full-text search. It uses `dc_db`, and `dc_tags` to read files. The AcoustID copy uses `dc_net` to download, when the build has it.
+`dc_library` is layer 3 of core. It keeps the music library in a `dc_db` database: tracks, playlists, crates, play history and full-text search. It also keeps the songs that guests request. It uses `dc_db`, and `dc_tags` to read files. The AcoustID copy uses `dc_net` to download, when the build has it.
 
 A `Library` is for one thread at a time, as its connection is. It is not for the audio thread.
 
@@ -12,6 +12,7 @@ A `Library` is for one thread at a time, as its connection is. It is not for the
 | `deckcast/library/acoustid_mirror.hpp` | `AcoustIdMirror`, `AcoustIdMirrorSettings`, `plan_mirror_sync`, `sync_mirror`, `MirrorFetcher`, `mirror_fetcher`, `MirrorMatch` and `mirror_update_due`: a local copy of the AcoustID database, to name songs by their sound with no internet connection. See [specs/removable-drives.md](../specs/removable-drives.md) section 4.2 |
 | `deckcast/library/track_match.hpp` | `parse_title`, `TitleParts`, `MixKind`, `EditKind`, `normalize_text`, `split_artists`, `compare_track`, `find_library_matches`, `match_guest_catalog`, `LibraryMatch`, `MatchKind`, `already_have`, `fingerprint_keys` and `compare_fingerprints`: find the tracks of one or more libraries that are the same as a song, or another edit or version of it. See [specs/removable-drives.md](../specs/removable-drives.md) section 4.1 |
 | `deckcast/library/guest_drive.hpp` | `catalog_guest_drive`, `GuestCatalog`, `GuestFile`, `take_guest_file`, `import_guest_file` and `guest_session_folder`: the songs on a drive that a guest gives the DJ. See [specs/removable-drives.md](../specs/removable-drives.md) |
+| `deckcast/library/song_requests.hpp` | `RequestStore`, `SongRequest`, `RequestState`, `RequestLimits`, `RequestReply` and `RequestAnswer`: the songs that guests and listeners request, with their votes. See "Song requests" |
 
 ## Open
 
@@ -137,6 +138,37 @@ A change of the cues or the grid records an `update` of the track in the change 
 SQLite uses an FTS5 index, which triggers keep up to date. A change to a field that is not in the index, for example the rating, does not touch the index.
 
 The server back ends have no search index. Each word must occur somewhere in one of the same fields (not only at the start of a word), and the results come in the order of artist and title. Case is ignored. Accents are ignored only where the collation of the server ignores them: the default collation of MariaDB does, the defaults of PostgreSQL, SQL Server and Firebird do not. PostgreSQL uses `ILIKE`, Firebird `CONTAINING`, and MySQL and SQL Server `LIKE` with their case-insensitive default collations. The search reads every row, which is fast enough for a DJ library of some 100,000 tracks.
+
+## Song requests
+
+`RequestStore` keeps the songs that guests request, with one vote for each guest and song. It uses the module `song_requests` of the database, so the schema version of the library does not change. A database can hold many lists. `RequestStore::open(config, list, origin)` opens one list, for example `floor`, and makes it when it is missing. Two programs that open the same list see the same requests.
+
+| Function | Effect |
+| --- | --- |
+| `request(request, limits)` | Adds a request. When the song is in the list already, the request is a vote for it. |
+| `vote(id, guest)`, `take_back_vote(id, guest)` | Add or remove the vote of a guest. They give `false` when nothing changes. |
+| `votes_of(guest)` | Gives the open requests that have a vote of the guest. |
+| `open_requests()` | Gives the requests that wait or are accepted. The one with the most votes is first, then the oldest one. |
+| `requests_since(time)` | Gives all the requests from a time, for example for a report. |
+| `set_state(id, state, now)` | Changes the state: `waiting`, `accepted`, `played` or `declined`. A played request stays played. |
+| `track_played(track, now)` | Makes the open request of a track `played`. Call it when a track starts. |
+| `set_takes_requests(on)` | Starts or stops the requests and the votes. |
+| `remove_before(time)`, `remove_guest(guest)` | Remove requests with their votes. |
+
+`request()` gives a `RequestReply`. Its answer is `added`, `voted`, `already`, `closed`, `too_many`, `played_recently` or `declined`. For the last three, `wait_ms` tells when the guest can try again.
+
+`RequestLimits` holds the limits. `bind()` connects them to the settings of a program.
+
+| Limit | Default |
+| --- | --- |
+| `songs` in `window_ms` | 1 song in 15 minutes for each guest. A vote does not count. |
+| `again_ms` | A song that played or was declined can come back after 2 hours. |
+
+The store has no rules about words, about which songs a guest can request, or about the person who approves a request. These rules are in the program.
+
+Names and notes are personal data. Call `remove_before()` after each night, and `remove_guest()` when a person asks for it or when the program blocks a phone.
+
+Each action that changes something records one `update` of the entity `requests` in the change log, with the ID of the list.
 
 ## Transactions
 

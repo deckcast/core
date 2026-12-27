@@ -30,6 +30,11 @@ public:
         return w;
     }
 
+    /// Has no lock clause: BEGIN IMMEDIATE already locks the database for writes.
+    std::string lock_row_sql(std::string_view table) const override {
+        return "SELECT id FROM " + std::string(table) + " WHERE id = ?";
+    }
+
     /// Counts the tables in sqlite_master.
     std::string_view table_count_sql() const noexcept override {
         return "SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name = ?";
@@ -171,6 +176,11 @@ public:
     /// Uses OFFSET and FETCH: SQL Server has no LIMIT.
     std::string_view limit_clause() const noexcept override { return " OFFSET 0 ROWS FETCH NEXT ? ROWS ONLY"; }
 
+    /// Uses table hints: SQL Server has no FOR UPDATE outside a cursor. UPDLOCK stays until the transaction ends.
+    std::string lock_row_sql(std::string_view table) const override {
+        return "SELECT id FROM " + std::string(table) + " WITH (UPDLOCK, ROWLOCK) WHERE id = ?";
+    }
+
     /// Uses OBJECT_ID: SQL Server has no CREATE TABLE IF NOT EXISTS.
     std::string create_table_if_missing(std::string_view table, std::string_view columns) const override {
         return "IF OBJECT_ID(N'" + std::string(table) + "', N'U') IS NULL CREATE TABLE " + std::string(table) + " (" +
@@ -227,6 +237,11 @@ public:
 
     /// Uses OFFSET and FETCH.
     std::string_view limit_clause() const noexcept override { return " OFFSET 0 ROWS FETCH NEXT ? ROWS ONLY"; }
+
+    /// Uses WITH LOCK, which waits for the other transaction and then reads the new row.
+    std::string lock_row_sql(std::string_view table) const override {
+        return "SELECT id FROM " + std::string(table) + " WHERE id = ? WITH LOCK";
+    }
 
     /// Uses an EXECUTE BLOCK: Firebird has no CREATE TABLE IF NOT EXISTS.
     std::string create_table_if_missing(std::string_view table, std::string_view columns) const override {
@@ -294,6 +309,11 @@ std::string Dialect::quote(std::string_view identifier) const {
 /// Gives " LIMIT ?".
 std::string_view Dialect::limit_clause() const noexcept {
     return " LIMIT ?";
+}
+
+/// Gives SELECT ... FOR UPDATE.
+std::string Dialect::lock_row_sql(std::string_view table) const {
+    return "SELECT id FROM " + std::string(table) + " WHERE id = ? FOR UPDATE";
 }
 
 /// Gives CREATE TABLE IF NOT EXISTS.

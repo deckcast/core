@@ -321,6 +321,32 @@ TEST_P(Server, LockConflict) {
     EXPECT_TRUE(after.ok()) << (after.ok() ? "" : after.error().message);
 }
 
+/// Checks that two programs that read a number and then write it do not lose a step, and that none gets an error.
+TEST_P(Server, LockRow) {
+    create_table();
+    ASSERT_TRUE(db_->run("INSERT INTO " + table_ + " (i) VALUES (0)").ok());
+    const s64 id = db_->last_insert_id();
+    auto other = open();
+    ASSERT_TRUE(other);
+    const auto count = [this, id](Connection& db) {
+        for (int step = 0; step < 20; ++step) {
+            auto batch = dc::db::Batch::begin(db);
+            ASSERT_TRUE(batch.ok()) << batch.error().message;
+            auto locked = dc::db::lock_row(db, table_, id, "No row.");
+            ASSERT_TRUE(locked.ok()) << locked.error().message;
+            auto now = db.query("SELECT i FROM " + table_);
+            ASSERT_TRUE(now.ok()) << now.error().message;
+            const s64 next = std::get<s64>(now.value().rows.at(0).at(0)) + 1;
+            ASSERT_TRUE(db.run("UPDATE " + table_ + " SET i = ?", {next}).ok());
+            ASSERT_TRUE(batch.value().commit().ok());
+        }
+    };
+    std::thread second([&] { count(*other); });
+    count(*db_);
+    second.join();
+    EXPECT_EQ(std::get<s64>(db_->query("SELECT i FROM " + table_).value().rows.at(0).at(0)), 40);
+}
+
 /// Checks a write while a query still has rows to read. Outside a transaction, the write is
 /// permanent at once, and the query reads on.
 TEST_P(Server, WriteDuringQuery) {

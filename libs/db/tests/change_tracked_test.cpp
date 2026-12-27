@@ -41,6 +41,16 @@ private:
     explicit LampStore(Opened opened) : ChangeTracked(std::move(opened), "lamps") {}
 };
 
+/// Checks that a lock needs its row.
+TEST(LockRow, NeedsTheRow) {
+    auto db = dc::db::test::open_memory();
+    ASSERT_TRUE(db->execute("CREATE TABLE lamp (id INTEGER); INSERT INTO lamp (id) VALUES (7)").ok());
+    auto batch = dc::db::Batch::begin(*db);
+    ASSERT_TRUE(batch.ok());
+    EXPECT_TRUE(dc::db::lock_row(*db, "lamp", 7, "No such lamp.").ok());
+    EXPECT_EQ(dc::db::lock_row(*db, "lamp", 8, "No such lamp.").error().code, ErrorCode::not_found);
+}
+
 /// Checks that a change and its log entry are written together.
 TEST(ChangeTracked, RecordsTheChangeOfOneRow) {
     auto store = LampStore::open(dc::db::test::open_memory());
