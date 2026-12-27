@@ -103,6 +103,7 @@ page_ = std::make_unique<dc::venue_ui::ScreensPage>(
 | For all the screens | The venue name, the video and the second video |
 
 - The staff adds a screen with the code that it shows. A wrong code opens the dialog again with the reason.
+- A new screen shows its name for 10 seconds, because it can have no other picture yet.
 - The page shows only the number of the new screens, not their names, because a computer on the network can send any name.
 - The picture is a sample. It shows the places of the zones and does not play the video.
 

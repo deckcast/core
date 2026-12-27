@@ -422,16 +422,24 @@ void ScreensPage::add_screen(const std::string& code, const std::string& name, c
         }
         new_name_ = new_name;
         show_notice(ui::NoticeKind::info, "The program connects to the screen \"" + new_name + "\"");
-        link_.edit([typed, new_name](RoomScreens& screens) { return screens.pair(typed, new_name); },
-                   [this, typed, new_name](const Error& error) {
-                       new_name_.clear();
-                       show_notice(ui::NoticeKind::info, "");
-                       add_screen(typed, new_name,
-                                  error.code == ErrorCode::not_found
-                                      ? "No screen shows this code. Look at the screen again, because the code changes "
-                                        "after 5 minutes."
-                                      : error.message);
-                   });
+        // The new screen shows its name for some seconds, because it can have no other picture yet.
+        link_.edit(
+            [typed, new_name, ends = options_.now() + names_ms](RoomScreens& screens) {
+                auto paired = screens.pair(typed, new_name);
+                if (paired) {
+                    screens.send({new_name, "This screen is ready"}, new_name, ends);
+                }
+                return paired;
+            },
+            [this, typed, new_name](const Error& error) {
+                new_name_.clear();
+                show_notice(ui::NoticeKind::info, "");
+                add_screen(typed, new_name,
+                           error.code == ErrorCode::not_found
+                               ? "No screen shows this code. Look at the screen again, because the code changes "
+                                 "after 5 minutes."
+                               : error.message);
+            });
         return {};
     });
     open_dialog(std::move(dialog));

@@ -74,6 +74,9 @@ TEST_F(ScreensPageTest, AddsAScreen) {
     EXPECT_FALSE(offer.token().empty());
     EXPECT_EQ(window.page.notice_text(), "The screen \"Bar\" is ready");
     ASSERT_EQ(window.page.view().screens.size(), 1U);
+    EXPECT_EQ(picture("Bar"), "Bar");  // The new screen shows its name first.
+    window.now += 10'000;
+    window.tick();
     EXPECT_EQ(picture("Bar"), "Black");
 }
 
