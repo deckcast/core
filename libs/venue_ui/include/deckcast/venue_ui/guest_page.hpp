@@ -80,6 +80,8 @@ public:
         std::function<s64()> now;                               ///< Gives the time in ms since 1970, on any thread.
         venue::GuestSettings settings;                          ///< The present settings.
         std::function<void(const venue::GuestSettings&)> save;  ///< Uses and saves the new settings.
+        bool has_songs{true};          ///< Guests can request songs. Without them, the page has no fields for them.
+        bool has_songs_to_sing{true};  ///< Guests can select a song to sing.
     };
 
     /// Builds the page in a column.

@@ -28,10 +28,18 @@ struct NightChoice {
     s64 starts_ms{0};           ///< The start.
 };
 
+/// How long before its start a night is ready: one hour. A planned night of a series is made at this time.
+inline constexpr s64 night_ready_ms = 3'600'000;
+
 /// All that a screen of a night shows.
 struct NightView {
     venue::NightPlan plan;             ///< The plan. The ID of the night is 0 when there is no night.
     std::vector<NightChoice> choices;  ///< The nights that are not over, in the order of their start.
+    venue::Night next;                 ///< The present or the next night in the store. The ID is 0 when there is none.
+
+    /// Gives the night that guests can use at a time, or nullptr. It starts one hour before the doors open, so that the
+    /// staff can try the guest page. It does not depend on the night that the screen shows.
+    [[nodiscard]] const venue::Night* tonight(s64 now_ms) const noexcept;
 };
 
 /// Reads the plan of one night, looks for changes of other programs, and does the changes of this program in the

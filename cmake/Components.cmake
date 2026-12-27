@@ -50,7 +50,7 @@ set(_dc_needs_app ui base)
 set(_dc_needs_venue_web base client db library net server venue)
 # The page of the screens is not built without the network.
 set(_dc_needs_venue_screens base client db net server)
-set(_dc_needs_venue_ui app base db library ui venue venue_screens)
+set(_dc_needs_venue_ui app base db library net ui venue venue_screens venue_web)
 set(_dc_needs_broadcast_ui app base broadcast db ui)
 
 if(DC_LIBRARIES STREQUAL "all" OR DC_LIBRARIES STREQUAL "")

@@ -2,8 +2,14 @@
 // Copyright (C) 2026 The DeckCast authors
 #include <deckcast/venue_ui/venue_program.hpp>
 
+#include <deckcast/base/settings.hpp>
+#include <deckcast/net/http.hpp>
+#include <deckcast/server/local_server.hpp>
+
 #include <gtest/gtest.h>
 
+#include <algorithm>
+#include <chrono>
 #include <filesystem>
 #include <functional>
 #include <memory>
@@ -12,13 +18,18 @@
 
 #include "db_test_util.hpp"
 #include "fake_platform.hpp"
+#include "guest_page_window.hpp"
 #include "test_window.hpp"
 
 namespace {
 
 using namespace dc::venue_ui;
+using dc::venue::GuestStore;
+using dc::venue::NightStore;
+using dc::venue::TextState;
 using dc::venue_screens::ScreenService;
 using dc::venue_screens::ScreenShow;
+using dc::venue_web::GuestService;
 namespace ui = dc::ui;
 
 /// Gives the fixed data of a small program.
@@ -46,6 +57,15 @@ public:
     [[nodiscard]] std::filesystem::path settings_folder() const override { return folder_ / "settings"; }
     /// Uses the folder of the test.
     [[nodiscard]] std::filesystem::path screens_folder() const override { return folder_ / "screens"; }
+    /// Uses a new database.
+    [[nodiscard]] dc::Result<dc::db::Config> database() const override {
+        std::filesystem::create_directories(folder_);
+        dc::db::Config config;
+        config.file = folder_ / "deckcast.sqlite";
+        return config;
+    }
+    /// Gives the services.
+    using VenueProgram::services;
 
 protected:
     /// Checks the window, then closes it.
@@ -69,31 +89,139 @@ private:
     ui::FakeState state_;
 };
 
-/// The window has correct commands and the page of the screens.
-TEST(VenueWindowTest, HasThePage) {
-    dc::app::test::TestWindow test(ui::Theme::make(ui::Product::vox, ui::Mode::dark), {1100, 760});
-    const auto service = ScreenService::offline({}).value();
-    VenueWindow window(test.root, test.queue.post(), test_info(), service.get(), {});
-    EXPECT_EQ(window.problems(), std::vector<std::string>{});
-    ASSERT_NE(window.screens_page(), nullptr);
-    EXPECT_TRUE(window.commands().run("view.screens"));
+/// Gives the time of the program.
+dc::s64 now_ms() {
+    return std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::system_clock::now().time_since_epoch())
+        .count();
 }
 
-/// The window tells why the screens do not work.
-TEST(VenueWindowTest, ShowsTheProblem) {
-    dc::app::test::TestWindow test(ui::Theme::make(ui::Product::vox, ui::Mode::dark), {1100, 760});
-    const VenueWindow window(test.root, test.queue.post(), test_info(), nullptr, "The port is in use.");
-    EXPECT_EQ(window.screens_page(), nullptr);
-    EXPECT_EQ(window.problems(), std::vector<std::string>{});
-    const auto shows = [](const ui::Widget& from, const std::string& text, const auto& self) -> bool {
-        for (const auto& child : from.children()) {
-            if (child->accessible_name() == text || self(*child, text, self)) {
-                return true;
-            }
+/// A window that a test moves by one second.
+class TestVenueWindow final : public VenueWindow {
+public:
+    using VenueWindow::on_tick;
+    using VenueWindow::VenueWindow;
+};
+
+/// A window with all its services on one database, and with no network.
+class VenueWindowTest : public ::testing::Test {
+protected:
+    /// Gives a window system for the test.
+    VenueWindowTest() { config_.file = file_.path(); }
+
+    /// Opens the services, then the window.
+    TestVenueWindow& open() {
+        services_.screens = ScreenService::offline({}).value();
+        services_.guests =
+            GuestService::open(config_, {.app = "vox", .site = {}, .songs = {}, .songs_to_sing = {}}).value();
+        services_.nights = NightStore::open(config_, "vox").value();
+        services_.phones = test::open_stores(config_, "vox");
+        window_ = std::make_unique<TestVenueWindow>(test_.root, test_.queue.post(), test_info(), services_);
+        return *window_;
+    }
+
+    /// Does one second of work, and waits for the answers of the database.
+    void tick() {
+        window_->on_tick();
+        for (int i = 0; i < 2; ++i) {
+            test_.queue.settle(window_->night_page()->link());
+            test_.queue.settle(window_->guest_page()->link());
+            test_.queue.settle(window_->screens_page()->link());
         }
-        return false;
+        test_.layout();
+    }
+
+    /// Tells if a widget below another one has a text.
+    [[nodiscard]] static bool shows(const ui::Widget& from, const std::string& text) {
+        return std::ranges::any_of(from.children(), [&text](const auto& child) {
+            return child->accessible_name() == text || shows(*child, text);
+        });
+    }
+
+    dc::app::test::TestWindow test_{ui::Theme::make(ui::Product::vox, ui::Mode::dark), {1200, 860}};
+    dc::db::test::TempDatabase file_{"venue_window"};
+    dc::db::Config config_;
+    VenueServices services_;
+    std::unique_ptr<TestVenueWindow> window_;
+};
+
+/// The window has correct commands and all the pages.
+TEST_F(VenueWindowTest, HasThePages) {
+    const VenueWindow& window = open();
+    EXPECT_EQ(window.problems(), std::vector<std::string>{});
+    ASSERT_NE(window.night_page(), nullptr);
+    ASSERT_NE(window.guest_page(), nullptr);
+    ASSERT_NE(window.screens_page(), nullptr);
+    // There are no songs, so the page has no switch for them.
+    EXPECT_FALSE(shows(*test_.root.content(), "Sign up to sing"));
+    EXPECT_TRUE(shows(*test_.root.content(), "Send a message to the screens"));
+    for (const char* command : {"view.guests", "view.screens", "view.night"}) {
+        EXPECT_TRUE(window_->commands().run(command)) << command;
+    }
+}
+
+/// The window tells why the screens and the database do not work.
+TEST_F(VenueWindowTest, ShowsTheProblems) {
+    services_.screens_problem = "The port is in use.";
+    services_.database_problem = "The file is locked.";
+    const VenueWindow window(test_.root, test_.queue.post(), test_info(), services_);
+    EXPECT_EQ(window.screens_page(), nullptr);
+    EXPECT_EQ(window.night_page(), nullptr);
+    EXPECT_EQ(window.guest_page(), nullptr);
+    EXPECT_EQ(window.problems(), std::vector<std::string>{});
+    EXPECT_TRUE(shows(*test_.root.content(), "The port is in use."));
+    EXPECT_TRUE(shows(*test_.root.content(), "The file is locked."));
+}
+
+/// The phones use the present night, and an approved message goes to the screens.
+TEST_F(VenueWindowTest, ShowsAMessageOfAGuest) {
+    const dc::s64 start = now_ms();
+    const auto night = NightStore::open(config_, "floor")
+                           .value()
+                           ->add_night({0, "Friday", "The Anchor", start, start + 14'400'000})
+                           .value();
+    open();
+    tick();
+    tick();
+    const auto page = [this](const char* method, const char* path, const std::string& body) {
+        dc::server::Api api;
+        services_.guests->add_routes(api.router);
+        dc::server::LocalServer server(std::move(api));
+        EXPECT_TRUE(server.start().ok());
+        dc::server::HttpRequest request;
+        request.method = method;
+        request.path = path;
+        request.body = body;
+        request.headers = {{"content-type", "application/json"}, {"cookie", "dc_guest=" + std::string(64, 'a')}};
+        return server.send(request).body;
     };
-    EXPECT_TRUE(shows(*test.root.content(), "The port is in use.", shows));
+    EXPECT_NE(page("GET", "/tonight/state", "").find("The Anchor"), std::string::npos);
+    EXPECT_NE(page("POST", "/tonight/name", R"({"name":"Ana"})").find("done"), std::string::npos);
+    EXPECT_NE(page("POST", "/tonight/messages", R"({"text":"Hello"})").find("done"), std::string::npos);
+    tick();
+    EXPECT_FALSE(window_->screens_page()->view().message);
+
+    auto store = GuestStore::open(config_, "floor").value();
+    const auto waiting = store->messages(night, TextState::waiting).value();
+    ASSERT_EQ(waiting.size(), 1U);
+    window_->guest_page()->link().answer(waiting.front(), TextState::shown);
+    tick();
+    tick();
+    EXPECT_TRUE(window_->screens_page()->view().message);
+    ASSERT_TRUE(store->set_state(night, waiting.front().id, TextState::declined, now_ms(), {}).ok());
+    tick();
+    tick();
+    EXPECT_FALSE(window_->screens_page()->view().message);
+}
+
+/// A night of next week that the staff plans is not the night of the phones.
+TEST_F(VenueWindowTest, ClosesThePhonesWithNoNight) {
+    const dc::s64 start = now_ms() + 7LL * 86'400'000;
+    ASSERT_TRUE(NightStore::open(config_, "floor").value()->add_night({0, "Friday", "", start, start + 1000}).ok());
+    open();
+    tick();
+    tick();
+    EXPECT_NE(window_->night_page()->view().plan.night.id, 0);
+    EXPECT_TRUE(shows(*test_.root.content(), "There is no night now."));
 }
 
 /// The program opens its window also when no web server is there, and closes with no fault.
@@ -102,11 +230,44 @@ TEST(VenueProgramTest, OpensAndCloses) {
     TestProgram program([&checks](VenueWindow& window) {
         ++checks;
         EXPECT_EQ(window.problems(), std::vector<std::string>{});
+        EXPECT_NE(window.night_page(), nullptr);
+        EXPECT_NE(window.guest_page(), nullptr);
     });
-    const std::vector<const char*> arguments{"deckcast-test", "--port", "0"};
+    const std::vector<const char*> arguments{"deckcast-test", "--port", "0", "--guest-port", "0"};
     EXPECT_EQ(program.run(static_cast<int>(arguments.size()), arguments.data()), 0);
     EXPECT_EQ(checks, 1);
     EXPECT_EQ(program.window(), nullptr);
+}
+
+/// The phones open the page on the port with no certificate, and the settings of the staff stay in a file.
+TEST(VenueProgramTest, GivesTheGuestPage) {
+    bool has_server = false;
+    TestProgram* running = nullptr;
+    TestProgram program([&](VenueWindow& /*window*/) {
+        dc::venue::GuestSettings settings = running->services().guest_settings;
+        settings.rules.blocked_words = {"darn"};
+        running->services().save_guests(settings);
+        const auto saved = dc::Settings::load(running->settings_folder() / "guests.json");
+        ASSERT_TRUE(saved.ok());
+        EXPECT_EQ(dc::venue::GuestSettings::read(saved.value(), "guests").rules.blocked_words,
+                  std::vector<std::string>{"darn"});
+        const auto& screens = running->services().screens;
+        has_server = screens != nullptr;
+        if (has_server) {
+            dc::net::HttpRequest request;
+            request.url = "http://127.0.0.1:" + std::to_string(screens->plain_port()) + "/tonight/state";
+            const auto reply = dc::net::make_curl_client({})->send(request);
+            ASSERT_TRUE(reply.ok()) << reply.error().message;
+            EXPECT_EQ(reply.value().status, 200);
+        }
+    });
+    running = &program;
+    const std::vector<const char*> arguments{"deckcast-test", "--port", "0", "--guest-port", "0"};
+    EXPECT_EQ(program.run(static_cast<int>(arguments.size()), arguments.data()), 0);
+    if (!has_server) {
+        // Some packages of Drogon have no TLS, and some builds have no web server.
+        GTEST_SKIP() << "There is no web server.";
+    }
 }
 
 /// The picture of the program needs no network.
