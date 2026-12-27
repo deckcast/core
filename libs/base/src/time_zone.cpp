@@ -2,8 +2,13 @@
 // Copyright (C) 2026 The DeckCast authors
 #include <deckcast/base/time_zone.hpp>
 
+#include <deckcast/base/civil.hpp>
+
 #include "system_zone.hpp"
 
+#include <cstdio>
+#include <cstdlib>
+#include <ctime>
 #include <optional>
 #include <utility>
 
@@ -35,6 +40,32 @@ std::optional<s64> fixed_offset(std::string_view text) {
     return text[0] == '-' ? -seconds : seconds;
 }
 
+/// Gives the present offset of this computer, in seconds. All the zones have full minutes now.
+s64 present_offset_s() {
+    const std::time_t now = std::time(nullptr);
+    std::tm local{};
+#if defined(_WIN32)
+    if (localtime_s(&local, &now) != 0) {
+        return 0;
+    }
+#else
+    if (localtime_r(&now, &local) == nullptr) {
+        return 0;
+    }
+#endif
+    const s64 clock = civil::day_of_civil(local.tm_year + 1900LL, local.tm_mon + 1, local.tm_mday) * day_s +
+                      local.tm_hour * 3600LL + local.tm_min * 60LL + local.tm_sec;
+    return clock - static_cast<s64>(now);
+}
+
+/// Writes an offset in the form that find() reads, for example "-05:30".
+std::string offset_name(s64 offset_s) {
+    const auto minutes = static_cast<int>(std::abs(offset_s) / 60);
+    char text[16];
+    std::snprintf(text, sizeof text, "%c%02d:%02d", offset_s < 0 ? '-' : '+', minutes / 60, minutes % 60);
+    return text;
+}
+
 }  // namespace
 
 /// Keeps the parts of a time zone.
@@ -44,6 +75,15 @@ TimeZone::TimeZone(std::string name, s64 fixed_offset_s, const void* zone) noexc
 /// Gives UTC.
 TimeZone TimeZone::utc() {
     return TimeZone("UTC", 0, nullptr);
+}
+
+/// A setting of the system that is not in the database also gives the offset.
+TimeZone TimeZone::local() {
+    if (auto zone = find(detail::local_zone_name())) {
+        return std::move(zone).value();
+    }
+    const s64 offset = present_offset_s();
+    return TimeZone(offset_name(offset), offset, nullptr);
 }
 
 /// Finds a fixed offset, UTC or an IANA time zone. The UTC names work without a database.

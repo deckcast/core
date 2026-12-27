@@ -193,13 +193,15 @@ bool is_head(const Request& request) {
     }
 }
 
-/// Copies a request. The body stays in the memory of the framework, which the owner keeps.
-HttpRequest from_drogon(const HttpRequestPtr& in) {
+/// Copies a request. The body stays in the memory of the framework, which the owner keeps. plain_port is the second
+/// port, or 0.
+HttpRequest from_drogon(const HttpRequestPtr& in, u16 plain_port) {
     HttpRequest out;
     out.method = is_head(*in) ? "HEAD" : in->getMethodString();
     out.path = in->getOriginalPath();
     out.query = in->query();
     out.address = in->peerAddr().toIp();
+    out.plain = plain_port != 0 && in->localAddr().toPort() == plain_port;
     out.headers.reserve(in->headers().size());
     for (const auto& [name, value] : in->headers()) {  // The names have lower-case letters.
         out.headers.emplace_back(name, value);
@@ -299,12 +301,22 @@ public:
     /// Gives the port that the system selected, also when the setting is 0.
     [[nodiscard]] u16 port() const noexcept override { return port_; }
 
+    /// Gives the second port.
+    [[nodiscard]] u16 plain_port() const noexcept override { return plain_port_; }
+
 protected:
     /// Sets the framework up, starts its thread and waits until the port is open.
     [[nodiscard]] Result<void> open() override {
         auto selected = select_port(address_);
         if (!selected) {
             return selected.error();
+        }
+        if (!options().plain.path.empty()) {
+            const auto opened = select_plain_port(selected.value());
+            if (!opened) {
+                return opened.error();
+            }
+            plain_port_ = opened.value();
         }
         if (auto made = spool_.make(); !made) {
             return made;
@@ -321,7 +333,8 @@ protected:
             drogon::app().run();
         });
         opened.wait();
-        if (!wait_for_port(address_)) {
+        if (!wait_for_port(address_) ||
+            (plain_port_ != 0 && !wait_for_port({address_.toIp(), plain_port_, address_.isIpV6()}))) {
             return fail(ErrorCode::io, "The web server did not open its port.");
         }
         port_ = address_.toPort();
@@ -329,6 +342,20 @@ protected:
     }
 
 private:
+    /// Selects the second port. A different program can have the port of the settings, so the system then selects one.
+    [[nodiscard]] Result<u16> select_plain_port(const trantor::InetAddress& main) const {
+        for (const u16 wanted : {options().plain.port, u16{0}}) {
+            if (wanted == main.toPort()) {
+                continue;
+            }
+            if (const auto found = select_port({main.toIp(), wanted, main.isIpV6()});
+                found && found.value().toPort() != main.toPort()) {
+                return found.value().toPort();
+            }
+        }
+        return fail(ErrorCode::conflict, "No port is free for the page with plain HTTP.");
+    }
+
     /// Gives the settings and the one request function to the framework.
     void set_up() {
         const ServerSettings& s = options().settings;
@@ -336,6 +363,9 @@ private:
         app.setLogLevel(trantor::Logger::kWarn);
         app.addListener(address_.toIp(), address_.toPort(), !s.tls_cert.empty(), path_to_utf8(s.tls_cert),
                         path_to_utf8(s.tls_key));
+        if (plain_port_ != 0) {
+            app.addListener(address_.toIp(), plain_port_, false);
+        }
         app.setThreadNum(s.io_threads);
         app.setClientMaxBodySize(static_cast<usize>(max_body()));
         app.setClientMaxMemoryBodySize(max_memory_body);
@@ -353,11 +383,12 @@ private:
         // of the framework never run.
         app.registerPreRoutingAdvice([this](const HttpRequestPtr& request, drogon::AdviceCallback&& callback,
                                             drogon::AdviceChainCallback&& go_on) {
-            if (is_live(request)) {
+            // A live connection to the second port gets the answer of handle(), which is 404.
+            if (is_live(request) && request->localAddr().toPort() != plain_port_) {
                 go_on();
                 return;
             }
-            handle(from_drogon(request),
+            handle(from_drogon(request, plain_port_),
                    [callback = std::move(callback)](const HttpReply& reply) { callback(to_drogon(reply)); });
         });
         set_up_live();
@@ -379,6 +410,7 @@ private:
     SpoolFolder spool_;
     std::thread thread_;
     u16 port_{0};
+    u16 plain_port_{0};
 };
 
 /// Gives the events of the live connections to the server. The framework calls it on its network threads.
@@ -390,8 +422,8 @@ public:
     /// Starts a session and keeps it with the connection.
     void handleNewConnection(const HttpRequestPtr& request, const drogon::WebSocketConnectionPtr& connection) override {
         connection->setPingMessage("", ping_every);
-        connection->setContext(
-            server_.live_opened(from_drogon(request), std::make_shared<DrogonTransport>(connection)));
+        connection->setContext(server_.live_opened(from_drogon(request, server_.plain_port()),
+                                                   std::make_shared<DrogonTransport>(connection)));
     }
 
     /// Gives a text message to the session.

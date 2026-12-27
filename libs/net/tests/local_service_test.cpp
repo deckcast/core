@@ -4,6 +4,7 @@
 
 #include <gtest/gtest.h>
 
+#include <algorithm>
 #include <chrono>
 #include <string>
 
@@ -143,6 +144,16 @@ TEST(LocalService, StopAndMistakes) {
     LocalService no_port = vox();
     no_port.port = 0;
     EXPECT_FALSE(LocalAnnouncer::start(no_port, {45354, true}).ok());
+}
+
+/// The address of this computer is one of its interfaces, or empty with no network.
+TEST(LocalAddress, IsAnInterface) {
+    const std::string own = local_address();
+    const auto cards = detail::local_interfaces(false);
+    EXPECT_EQ(own.empty(), cards.empty());
+    EXPECT_TRUE(own.empty() || std::ranges::any_of(cards, [&own](const detail::LocalInterface& card) {
+                    return detail::ipv4_text(card.address) == own;
+                }));
 }
 
 }  // namespace

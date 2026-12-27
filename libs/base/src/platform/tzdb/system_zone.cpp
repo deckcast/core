@@ -24,4 +24,13 @@ s64 system_zone_offset_s(const void* zone, s64 utc_s) {
     return z->get_info(std::chrono::sys_seconds{std::chrono::seconds{utc_s}}).offset.count();
 }
 
+/// A system with a wrong setting has no zone.
+std::string local_zone_name() {
+    try {
+        return std::string(std::chrono::current_zone()->name());
+    } catch (const std::runtime_error&) {
+        return {};
+    }
+}
+
 }  // namespace dc::detail

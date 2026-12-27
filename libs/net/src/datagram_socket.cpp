@@ -95,6 +95,25 @@ std::vector<LocalInterface> local_interfaces(bool loopback) {
 
 #endif
 
+/// A UDP socket with a target only selects the way. 192.0.2.1 is an address for documents, which no computer has.
+u32 outgoing_address() {
+    if (!start_sockets()) {
+        return 0;
+    }
+    const Native s = ::socket(AF_INET, SOCK_DGRAM, IPPROTO_UDP);
+    if (!is_valid(s)) {
+        return 0;
+    }
+    const sockaddr_in target = to_native({0xc0000201U, 9});
+    sockaddr_in own{};
+    auto size = static_cast<AddressSize>(sizeof own);
+    const bool found =
+        ::connect(s, reinterpret_cast<const sockaddr*>(&target), static_cast<AddressSize>(sizeof target)) == 0 &&
+        ::getsockname(s, reinterpret_cast<sockaddr*>(&own), &size) == 0;
+    close_native(s);
+    return found ? address_of(reinterpret_cast<const sockaddr*>(&own)) : 0;
+}
+
 /// Writes the four bytes.
 std::string ipv4_text(u32 address) {
     std::string out;

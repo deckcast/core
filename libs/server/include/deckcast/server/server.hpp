@@ -38,11 +38,20 @@ struct Api {
     std::vector<std::unique_ptr<SignInMethod>> sign_in;  ///< The ways to sign in, in their order.
 };
 
+/// A second port with plain HTTP, for a page that each person on the local network can open. A phone shows a warning
+/// for the certificate that a program makes for itself, so such a page cannot use the main port. Only the routes with
+/// Access::open below the path answer on it. All the other routes and the live connections give the status 404.
+struct PlainPort {
+    std::string path;  ///< The first part of the paths, for example "/tonight". Empty opens no second port.
+    u16 port{0};       ///< The TCP port. When it is not free, the system selects a different one.
+};
+
 /// The options of a server.
 struct ServerOptions {
     ServerSettings settings;       ///< The settings from the file.
     std::string name{"DeckCast"};  ///< The value of the Server header.
     bool end_on_signals{false};    ///< SIGINT and SIGTERM end wait_for(). For a program with no window.
+    PlainPort plain{};             ///< The second port.
 };
 
 /// The base class of the servers. It has all the rules and no network. A derived class moves the requests.
@@ -69,6 +78,9 @@ public:
 
     /// Gives the TCP port, or 0 when no port is open.
     [[nodiscard]] virtual u16 port() const noexcept = 0;
+
+    /// Gives the port of ServerOptions::plain, or 0 when it is not open.
+    [[nodiscard]] virtual u16 plain_port() const noexcept { return 0; }
 
     /// Waits for a time. Gives false when the program must end, because of end() or a signal. A program with no window
     /// can use it for its main loop and do its regular work between the calls.
@@ -123,6 +135,9 @@ protected:
 
 private:
     friend class LiveSession;
+
+    /// Tells if a route can answer a request that arrived at the second port.
+    [[nodiscard]] bool is_plain(const Route* route, std::string_view path) const noexcept;
 
     /// Adds an event of a live connection for the workers.
     void add_event(const std::shared_ptr<LiveSession>& session, LiveSession::Event event);

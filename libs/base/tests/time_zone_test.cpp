@@ -6,6 +6,8 @@
 
 #include <gtest/gtest.h>
 
+#include <ctime>
+
 namespace {
 
 using dc::ErrorCode;
@@ -23,6 +25,23 @@ TEST(TimeZone, FixedOffsets) {
     for (const char* name : {"", "+5", "+15:00", "+01:60", "No/Zone", "../etc/passwd"}) {
         EXPECT_EQ(TimeZone::find(name).error().code, ErrorCode::not_found) << name;
     }
+}
+
+/// The zone of this computer agrees with the C library, and find() accepts its name.
+TEST(TimeZone, OfThisComputer) {
+    const TimeZone local = TimeZone::local();
+    const std::time_t now = std::time(nullptr);
+    std::tm clock{};
+#if defined(_WIN32)
+    ASSERT_EQ(localtime_s(&clock, &now), 0);
+#else
+    ASSERT_NE(localtime_r(&now, &clock), nullptr);
+#endif
+    const s64 minutes = ((local.to_local_s(now) % 86'400) + 86'400) % 86'400 / 60;
+    EXPECT_EQ(minutes, clock.tm_hour * 60 + clock.tm_min) << local.name();
+    const auto again = TimeZone::find(local.name());
+    ASSERT_TRUE(again.ok()) << local.name();
+    EXPECT_EQ(again.value().offset_s(now), local.offset_s(now));
 }
 
 /// The zones of the database change the clocks to the north and to the south of the equator.

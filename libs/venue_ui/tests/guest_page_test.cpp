@@ -48,7 +48,7 @@ TEST_F(GuestPageTest, ShowsAMessageAfterApproval) {
     EXPECT_TRUE(window.stored(TextState::shown).empty());
     ASSERT_TRUE(window.click("Show"));
     EXPECT_EQ(window.stored(TextState::shown).size(), 1U);
-    EXPECT_EQ(window.table().model().cell(0, 3), "On the screens");
+    EXPECT_EQ(window.table().model().cell(0, 3), "Shown");
     EXPECT_FALSE(window.click("Show"));
     ASSERT_TRUE(window.click("Take off the screens"));
     EXPECT_EQ(window.stored(TextState::declined).size(), 1U);

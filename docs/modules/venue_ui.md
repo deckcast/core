@@ -14,6 +14,7 @@ This version has the page of the night, the page of the filler music, the two sc
 | `deckcast/venue_ui/filler_page.hpp` | `FillerPage`: the filler music and its rules. `FillerOptions` and `filler_text` |
 | `deckcast/venue_ui/guest_mode_page.hpp` | `GuestModePage` for the staff and `GuestScreen` for the guests. `GuestModeOptions` |
 | `deckcast/venue_ui/guest_page.hpp` | `GuestPage`: the staff page for the phones of the guests. `GuestLink`, `GuestStores` and `GuestInbox` |
+| `deckcast/venue_ui/message_rota.hpp` | `MessageRota`: the time of each approved message on the screens |
 | `deckcast/venue_ui/screens_page.hpp` | `ScreensPage`: adds the screens of the room, selects what they show and sends messages |
 | `deckcast/venue_ui/screen_preview.hpp` | `ScreenPreview`: a small picture of what a screen shows |
 | `deckcast/venue_ui/screens_link.hpp` | `ScreensLink`: reads and changes the screens on a worker thread |
@@ -85,8 +86,10 @@ The program must obey `max_volume` and `with_plan`. For `with_plan`, use `venue:
 
 `GuestPage` is the staff side of [dc_venue_web](venue_web.md). It has the switches of what guests can do, the address with a QR code, the messages that wait, and the limits.
 
+The pages of Floor and Vox do these steps in `VenueWindow`.
+
 1. Give the page two stores that no other part of the program uses: a `GuestStore` and a `RequestStore`.
-2. In `save()`, save the settings and apply them to the site: `site.change([&](GuestDesk& desk) { settings.apply(desk); })`. The settings map does not have the blocked words, so save them apart.
+2. In `save()`, save the settings and apply them to the site: `site.change([&](GuestDesk& desk) { settings.apply(desk); })`. `GuestSettings::write()` saves the settings with the blocked words, and `GuestSettings::read()` reads them.
 3. Call `show_night()` when the night changes, and `show_address()` when the server starts or stops. Use the IP address of the computer, because many phones do not find a computer by its name.
 4. Call `tick()` and `show_phones(site.phones_now())` each second.
 
@@ -94,6 +97,7 @@ Rules for the messages:
 
 - A message goes on the screens only after a click on "Show". "Take off the screens" removes it.
 - A message with a blocked word or a link is hidden, with its name. The staff must read it before "Show" works.
+- `MessageRota` shows each approved message for 20 seconds, one after the other. A program that starts again does not show the old messages again.
 - The selection stays on the same message when the list changes.
 - When two persons answer the same message, the first answer stays, and the second person sees a notice.
 - "Block phone" asks first. The messages and the song requests of the phone go away, and its songs to sing stay.
@@ -127,13 +131,18 @@ page_ = std::make_unique<dc::venue_ui::ScreensPage>(
 
 ## Program frame
 
-`VenueProgram` is the `Application` of Floor and Vox, and `VenueWindow` is their main window. A program gives only its `VenueProgramInfo`: the name, the port and the choices for the screens.
+`VenueProgram` is the `Application` of Floor and Vox, and `VenueWindow` is their main window. A program gives only its `VenueProgramInfo`: the name, the two ports and the choices for the screens.
 
-1. The program starts the `ScreenService` in `user_data_folder()/<program>/screens`. When the service cannot start, the window opens and shows the reason.
-2. The window has the page of the screens, the usual commands of a program and the lock of the screen. A program derives `VenueWindow` to add its pages.
+1. The program opens the shared database (`db::find_profile()`) for the nights and the guests, and the `ScreenService` in `user_data_folder()/<program>/screens`. When a part cannot start, the window opens and its page shows the reason.
+2. The window has the pages Night, Guests and Screens, the usual commands of a program and the lock of the screen. A program derives `VenueWindow` to add its pages.
 3. The status bar shows the address that a person types on a screen when the network blocks the search.
 
-The option `--port N` replaces the port.
+| Port | Vox | Floor | Option | Use |
+| --- | --- | --- | --- | --- |
+| Screens | 8650 | 8651 | `--port N` | HTTPS with the certificate of the program. It gives all the routes |
+| Phones | 8660 | 8661 | `--guest-port N` | HTTP. It gives only the guest page |
+
+The phones use the present night (`NightView::tonight()`), and not the night on the screen, because the staff also plans the next nights there. The night opens for the phones one hour before its start. At this time, the program also makes the planned night of a series. The settings of the staff are in `guests.json` in the settings folder of the program.
 
 ## Threads
 

@@ -4,6 +4,7 @@
 
 #include <deckcast/net/http.hpp>
 
+#include "phone_test_util.hpp"
 #include "site_test_util.hpp"
 
 #include <gtest/gtest.h>
@@ -27,6 +28,7 @@ using dc::server::LocalServer;
 using dc::venue::TextState;
 using dc::venue_web::test::at;
 using dc::venue_web::test::cookie_of;
+using dc::venue_web::test::Phone;
 using dc::venue_web::test::request;
 using dc::venue_web::test::SampleSite;
 using Json = nlohmann::json;
@@ -37,39 +39,6 @@ Api api_of(GuestSite& site) {
     site.add_routes(api.router);
     return api;
 }
-
-/// One phone with its cookie. The function sends a request to a server and gives the JSON answer.
-class Phone {
-public:
-    using Send = std::function<Json(const std::string& method, const std::string& path, const std::string& cookie,
-                                    const std::string& body, std::string& new_cookie)>;
-
-    /// Opens the page.
-    explicit Phone(Send send) : send_(std::move(send)) { (void)state(); }
-
-    /// Reads the state.
-    Json state() {
-        std::string fresh;
-        Json out = send_("GET", "/state", cookie_, {}, fresh);
-        if (!fresh.empty()) {
-            cookie_ = fresh;
-        }
-        return out;
-    }
-
-    /// Does an action and gives the answer word.
-    std::string act(const std::string& path, const Json& body, const std::string& method = "POST") {
-        std::string fresh;
-        return send_(method, path, cookie_, body.dump(), fresh).value("answer", "error");
-    }
-
-    /// Gives the cookie.
-    [[nodiscard]] const std::string& cookie() const { return cookie_; }
-
-private:
-    Send send_;
-    std::string cookie_;
-};
 
 /// A site with a server that has no network.
 class GuestSiteTest : public ::testing::Test {
@@ -189,6 +158,28 @@ TEST_F(GuestSiteTest, FollowsTheProgram) {
     sample_.site->change([](dc::venue::GuestDesk& desk) { desk.songs.hours().on = false; });
     EXPECT_EQ(p.state()["parts"]["songs"]["open"], false);
     EXPECT_EQ(p.act("/songs", {{"track", 1}}), "closed");
+}
+
+/// Checks that a new night starts with an empty page, and that a page with no night refuses all.
+TEST_F(GuestSiteTest, FollowsTheNight) {
+    Phone p = phone();
+    ASSERT_EQ(p.act("/name", {{"name", "Maya"}}), "done");
+    sample_.site->song_started({"Night Ferry", "Lumen Coast", "", at(1)});
+    sample_.site->set_night(0, "");
+    Json state = p.state();
+    EXPECT_EQ(state["venue"], "The Anchor");
+    EXPECT_EQ(state["name"], "");
+    EXPECT_EQ(state["parts"]["messages"]["open"], false);
+    EXPECT_EQ(state["parts"]["messages"]["on"], true);
+    EXPECT_TRUE(state["played"].empty());
+    EXPECT_EQ(p.act("/messages", {{"text", "Hello"}}), "closed");
+    EXPECT_EQ(p.act("/name", {{"name", "Maya"}}), "closed");
+
+    sample_.site->set_night(sample_.night, "The Harbour");
+    state = p.state();
+    EXPECT_EQ(state["venue"], "The Harbour");
+    EXPECT_EQ(state["name"], "Maya");
+    EXPECT_EQ(p.act("/messages", {{"text", "Hello"}}), "done");
 }
 
 /// Checks the requests that a page does not send.

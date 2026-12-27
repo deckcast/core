@@ -171,6 +171,25 @@ TEST_F(GuestDeskTest, Messages) {
     EXPECT_TRUE(guests_->messages(night_, TextState::shown).value().empty());
 }
 
+/// Checks that a file keeps all the settings, and that a file with no settings gives the defaults.
+TEST(GuestSettingsFile, KeepsTheWords) {
+    GuestSettings settings;
+    settings.messages_on = false;
+    settings.messages.messages = 5;
+    settings.rules.ask_name = false;
+    settings.rules.blocked_words = {"heck", "two words"};
+    dc::Settings file;
+    settings.write(file, "guests");
+    const GuestSettings again = GuestSettings::read(file, "guests");
+    EXPECT_FALSE(again.messages_on);
+    EXPECT_TRUE(again.songs_on);
+    EXPECT_EQ(again.messages.messages, 5);
+    EXPECT_FALSE(again.rules.ask_name);
+    EXPECT_EQ(again.rules.blocked_words, settings.rules.blocked_words);
+    EXPECT_TRUE(GuestSettings::read({}, "guests").rules.blocked_words.empty());
+    EXPECT_EQ(dc::venue::words_of("one\r\n\n  two \nthree"), (std::vector<std::string>{"one", "two", "three"}));
+}
+
 /// Checks that the settings of the staff go to each part, and that the hours of the plan stay.
 TEST_F(GuestDeskTest, AppliesTheSettings) {
     GuestSettings settings;

@@ -67,7 +67,7 @@ TEST_F(NightLinkTest, GivesAnEmptyView) {
 
 /// Checks that a change of a different program gives one new view, and that no change gives none.
 TEST_F(NightLinkTest, ShowsTheChangesOfADifferentProgram) {
-    const NightId night = test::add_sample(*floor);
+    const NightId night = dc::venue_ui::test::add_sample(*floor);
     poll();
     ASSERT_EQ(views.size(), 1U);
     EXPECT_EQ(views[0].plan.night.id, night);
@@ -82,7 +82,7 @@ TEST_F(NightLinkTest, ShowsTheChangesOfADifferentProgram) {
 
 /// Checks that the edits run in order, and that an error comes to the page.
 TEST_F(NightLinkTest, DoesTheEditsInOrder) {
-    test::add_sample(*floor);
+    dc::venue_ui::test::add_sample(*floor);
     std::vector<int> order;
     for (int i = 0; i < 3; ++i) {
         link->edit([&order, i](NightStore&, NightId night) -> Result<NightId> {
@@ -96,9 +96,44 @@ TEST_F(NightLinkTest, DoesTheEditsInOrder) {
     EXPECT_EQ(views.size(), 3U);
 }
 
+/// Checks that the night for the guests starts one hour before the doors, and does not follow the screen.
+TEST_F(NightLinkTest, GivesTheNightForTheGuests) {
+    const NightId today = floor->add_night({0, "Today", "", at(200), at(400)}).value();
+    const NightId later = floor->add_night({0, "Later", "", at(5000), at(5400)}).value();
+    poll();
+    EXPECT_EQ(views.back().tonight(at(139)), nullptr);
+    ASSERT_NE(views.back().tonight(at(140)), nullptr);
+    EXPECT_EQ(views.back().tonight(at(399))->id, today);
+    EXPECT_EQ(views.back().tonight(at(400)), nullptr);
+    link->show({later, 0, 0, "", 0});
+    queue.settle(*link);
+    EXPECT_EQ(views.back().plan.night.id, later);
+    EXPECT_EQ(views.back().tonight(at(200))->id, today);
+}
+
+/// Checks that a planned night of a series is made one hour before its start, and only one time.
+TEST_F(NightLinkTest, MakesTheNightOfToday) {
+    const NightId model = dc::venue_ui::test::add_sample(*floor);
+    ASSERT_TRUE(floor->add_series(model, "UTC", "FREQ=WEEKLY").ok());
+    constexpr s64 week = 7 * 24 * 60;
+    now = at(week - 61);
+    poll();
+    ASSERT_FALSE(views.empty());
+    EXPECT_EQ(views.back().tonight(at(week)), nullptr);
+    now = at(week - 60);
+    link->edit([](NightStore&, NightId night) { return Result<NightId>{night}; });
+    queue.settle(*link);
+    ASSERT_NE(views.back().tonight(now), nullptr);
+    EXPECT_EQ(views.back().tonight(now)->starts_ms, at(week));
+    EXPECT_EQ(floor->nights(at(week), at(week + 1)).value().size(), 1U);
+    link->edit([](NightStore&, NightId night) { return Result<NightId>{night}; });
+    queue.settle(*link);
+    EXPECT_EQ(floor->nights(at(week), at(week + 1)).value().size(), 1U);
+}
+
 /// Checks that a planned night of a series is made when a person selects it.
 TEST_F(NightLinkTest, MakesAPlannedNight) {
-    const NightId night = test::add_sample(*floor);
+    const NightId night = dc::venue_ui::test::add_sample(*floor);
     ASSERT_TRUE(floor->add_series(night, "UTC", "FREQ=WEEKLY").ok());
     poll();
     ASSERT_GE(views.back().choices.size(), 3U);
@@ -114,7 +149,7 @@ TEST_F(NightLinkTest, MakesAPlannedNight) {
 
 /// Checks that the next night shows when a person removes the night on the screen.
 TEST_F(NightLinkTest, LeavesARemovedNight) {
-    const NightId night = test::add_sample(*floor);
+    const NightId night = dc::venue_ui::test::add_sample(*floor);
     poll();
     ASSERT_TRUE(floor->remove_night(night).ok());
     poll();
@@ -123,7 +158,7 @@ TEST_F(NightLinkTest, LeavesARemovedNight) {
 
 /// Checks that a lost database shows one time, and that the link finds it again.
 TEST_F(NightLinkTest, TellsALostConnection) {
-    test::add_sample(*floor);
+    dc::venue_ui::test::add_sample(*floor);
     poll();
     ASSERT_TRUE(floor->connection().execute("ALTER TABLE dc_change RENAME TO dc_away").ok());
     poll();

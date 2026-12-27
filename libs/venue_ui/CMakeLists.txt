@@ -1,12 +1,12 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # dc_venue_ui: the screens of the venue kit, which Floor and Vox share. Layer 5: it uses dc_venue and dc_app.
 
-# The page of the screens and the frame of the programs need dc_venue_screens, which is not there
+# The page of the screens and the frame of the programs need dc_venue_screens and dc_venue_web, which are not there
 # without the network.
 if(DC_LIB_venue_screens)
   set(_dc_screens_sources src/screen_preview.cpp src/screens_link.cpp src/screens_page.cpp
     src/venue_program.cpp)
-  set(_dc_screens_deps deckcast::venue_screens)
+  set(_dc_screens_deps deckcast::net deckcast::venue_screens deckcast::venue_web)
   set(_dc_screens_tests tests/screen_preview_test.cpp tests/screens_golden_test.cpp tests/screens_page_test.cpp
     tests/venue_program_test.cpp)
   set(_dc_screens_benchmarks bench/screens_page_bench.cpp)
@@ -23,6 +23,7 @@ dc_add_library(venue_ui
     src/guest_mode_page.cpp
     src/guest_page.cpp
     src/id_table.cpp
+    src/message_rota.cpp
     src/night_link.cpp
     src/night_page.cpp
     src/night_text.cpp
@@ -42,6 +43,7 @@ dc_add_library(venue_ui
     tests/golden_test.cpp
     tests/guest_mode_page_test.cpp
     tests/guest_page_test.cpp
+    tests/message_rota_test.cpp
     tests/night_link_test.cpp
     tests/night_page_test.cpp
     tests/night_text_test.cpp

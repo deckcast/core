@@ -18,17 +18,20 @@ endforeach()
 
 dc_add_library(venue_web
   SOURCES
+    src/guest_service.cpp
     src/guest_site.cpp
     ${_dc_page_sources}
   DEPS
     deckcast::base
     deckcast::client
+    deckcast::db
     deckcast::library
     deckcast::server
     deckcast::venue
   PRIVATE_DEPS
     nlohmann_json::nlohmann_json
   TESTS
+    tests/guest_service_test.cpp
     tests/guest_site_test.cpp
   TEST_DEPS
     deckcast::net

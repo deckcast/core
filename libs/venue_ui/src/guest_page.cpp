@@ -6,7 +6,6 @@
 #include "setting_fields.hpp"
 
 #include <deckcast/app/form.hpp>
-#include <deckcast/base/text.hpp>
 
 #include <algorithm>
 #include <iterator>
@@ -27,7 +26,7 @@ constexpr s64 refresh_ms = 600'000;
 /// Gives the state of a message in one or two words.
 const char* state_text(const GuestMessage& message) noexcept {
     if (message.can_show()) {
-        return "On the screens";
+        return "Shown";
     }
     switch (message.problem) {
         case TextProblem::blocked_word: return "Blocked word";
@@ -40,28 +39,6 @@ const char* state_text(const GuestMessage& message) noexcept {
 /// Gives a number and a word, for example "1 song" or "3 songs".
 std::string count_text(s64 count, const std::string& word) {
     return std::to_string(count) + " " + word + (count == 1 ? "" : "s");
-}
-
-/// Gives the words as a text with one word on each line.
-std::string lines_of(const std::vector<std::string>& words) {
-    std::string text;
-    for (const std::string& word : words) {
-        text += word + "\n";
-    }
-    return text;
-}
-
-/// Reads the lines of a text, without the empty ones.
-std::vector<std::string> words_of(std::string_view text) {
-    std::vector<std::string> words;
-    while (!text.empty()) {
-        const usize end = std::min(text.find('\n'), text.size());
-        if (const auto word = text::trim(text.substr(0, end)); !word.empty()) {
-            words.emplace_back(word);
-        }
-        text.remove_prefix(std::min(end + 1, text.size()));
-    }
-    return words;
 }
 
 }  // namespace
@@ -152,8 +129,12 @@ GuestPage::GuestPage(ui::Root& root, ui::Stack& column, app::Post post, GuestSto
 void GuestPage::build_switches(ui::Stack& column) {
     auto form = std::make_unique<app::Form>();
     detail::SettingFields fields(*form, [this] { options_.save(options_.settings); });
-    fields.check("Ask the DJ for a song, and vote", options_.settings.songs_on);
-    fields.check("Sign up to sing", options_.settings.singing_on);
+    if (options_.has_songs) {
+        fields.check("Ask the DJ for a song, and vote", options_.settings.songs_on);
+    }
+    if (options_.has_songs_to_sing) {
+        fields.check("Sign up to sing", options_.settings.singing_on);
+    }
     fields.check("Send a message to the screens", options_.settings.messages_on);
     form->add_note("A message waits here until you approve it.");
     column.emplace<ui::Panel>("What guests can do").set_body(std::move(form));
@@ -217,21 +198,25 @@ void GuestPage::build_limits(ui::Stack& column) {
     auto form = std::make_unique<app::Form>(170.0F);
     detail::SettingFields fields(*form, [this] { options_.save(options_.settings); });
     venue::GuestSettings& s = options_.settings;
-    fields.choice<s64>("Song requests", s.songs.songs,
-                       {{1, "1 song"}, {2, "2 songs"}, {3, "3 songs"}, {5, "5 songs"}, {0, "No limit"}},
-                       [](s64 count) { return count_text(count, "song"); });
-    fields.choice<s64>("In this time", s.songs.window_ms,
-                       {{15 * minute_ms, "15 minutes"}, {30 * minute_ms, "30 minutes"}, {60 * minute_ms, "1 hour"}},
-                       duration_text);
-    fields.choice<s64>("A song can come back", s.songs.again_ms,
-                       {{60 * minute_ms, "After 1 hour"},
-                        {120 * minute_ms, "After 2 hours"},
-                        {240 * minute_ms, "After 4 hours"},
-                        {720 * minute_ms, "On a different night"}},
-                       [](s64 ms) { return "After " + duration_text(ms); });
-    fields.choice<s64>("Songs to sing", s.most_waiting,
-                       {{1, "1 at one time"}, {2, "2 at one time"}, {3, "3 at one time"}, {5, "5 at one time"}},
-                       [](s64 count) { return std::to_string(count) + " at one time"; });
+    if (options_.has_songs) {
+        fields.choice<s64>("Song requests", s.songs.songs,
+                           {{1, "1 song"}, {2, "2 songs"}, {3, "3 songs"}, {5, "5 songs"}, {0, "No limit"}},
+                           [](s64 count) { return count_text(count, "song"); });
+        fields.choice<s64>("In this time", s.songs.window_ms,
+                           {{15 * minute_ms, "15 minutes"}, {30 * minute_ms, "30 minutes"}, {60 * minute_ms, "1 hour"}},
+                           duration_text);
+        fields.choice<s64>("A song can come back", s.songs.again_ms,
+                           {{60 * minute_ms, "After 1 hour"},
+                            {120 * minute_ms, "After 2 hours"},
+                            {240 * minute_ms, "After 4 hours"},
+                            {720 * minute_ms, "On a different night"}},
+                           [](s64 ms) { return "After " + duration_text(ms); });
+    }
+    if (options_.has_songs_to_sing) {
+        fields.choice<s64>("Songs to sing", s.most_waiting,
+                           {{1, "1 at one time"}, {2, "2 at one time"}, {3, "3 at one time"}, {5, "5 at one time"}},
+                           [](s64 count) { return std::to_string(count) + " at one time"; });
+    }
     fields.choice<s64>("Messages in " + duration_text(s.messages.window_ms), s.messages.messages,
                        {{1, "1 message"}, {3, "3 messages"}, {5, "5 messages"}, {10, "10 messages"}, {0, "No limit"}},
                        [](s64 count) { return count_text(count, "message"); });
@@ -347,11 +332,11 @@ void GuestPage::edit_words() {
     dialog->form()
         .add_note("Type one word on each line. The filter ignores accents and capital letters.")
         .set_wrap(true);
-    auto& field = dialog->form().emplace<ui::TextArea>(lines_of(options_.settings.rules.blocked_words));
+    auto& field = dialog->form().emplace<ui::TextArea>(venue::lines_of(options_.settings.rules.blocked_words));
     field.set_accessible_name("Blocked words");
     field.set_rows(8);
     dialog->on_save([this, &field]() -> std::string {
-        options_.settings.rules.blocked_words = words_of(field.text());
+        options_.settings.rules.blocked_words = venue::words_of(field.text());
         options_.save(options_.settings);
         show_word_count();
         return {};

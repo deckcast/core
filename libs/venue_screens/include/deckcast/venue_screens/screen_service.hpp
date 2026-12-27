@@ -29,6 +29,7 @@ struct ScreenServiceSettings {
     u16 port{0};                   ///< The TCP port. Use a fixed port, because a person can type it on a screen.
     ScreenChoice first;            ///< The choice for a new screen.
     net::LocalNetwork network;     ///< The network for the announcement. Tests use a different one.
+    server::PlainPort plain{};     ///< A second port with no certificate, for a page of a different part.
 };
 
 /// Runs the server for the screens of one program, until it is destroyed.
@@ -57,6 +58,9 @@ public:
 
     /// Gives the TCP port, or 0 for a service with no port.
     [[nodiscard]] u16 port() const noexcept { return web_ ? web_->port() : 0; }
+
+    /// Gives the TCP port with no certificate, or 0 when there is none.
+    [[nodiscard]] u16 plain_port() const noexcept { return web_ ? web_->plain_port() : 0; }
 
 private:
     /// Only start() makes the service.
