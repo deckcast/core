@@ -107,7 +107,7 @@ The release gets the score of its best medium. `matched_medium` is the index of 
 | `search_recordings(artist, title)` | `/recording?query=...` |
 | `front_cover(id, size)` | `https://coverartarchive.org/release/<id>/front-<size>`. Sizes 250, 500 and 1200 give thumbnails; 0 gives the original image |
 
-MusicBrainz permits one request each second from one application, and it refuses requests without a good User-Agent. Set `user_agent` to the product name, its version and a contact URL, for example `DeckCast-Ripper/1.0 ( https://example.org )`. Use one `MusicBrainzClient` for each process, so that one limiter controls all requests.
+MusicBrainz permits one request each second from one application, and it refuses requests without a good User-Agent. Set `user_agent` to the product name, its version and a contact URL, for example `DeckCast-Dub/1.0 ( https://example.org )`. Use one `MusicBrainzClient` for each process, so that one limiter controls all requests.
 
 ## Discogs
 

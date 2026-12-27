@@ -20,7 +20,7 @@
 #include <utility>
 #include <vector>
 
-#include "live_api.hpp"
+#include "screen_offer.hpp"
 
 namespace dc::server {
 namespace {
@@ -88,22 +88,15 @@ protected:
     /// Connects to a live route.
     std::shared_ptr<LiveSession> connect(std::string_view path, const std::shared_ptr<test::FakeTransport>& transport,
                                          const std::string& token = {}) {
-        return server_->live_opened(test::request("GET", std::string(path), token), transport);
+        return test::connect(*server_, path, transport, token);
     }
 
     /// Pairs a screen and gives its token and its ID.
     std::pair<std::string, s64> pair(const std::string& name) {
-        const auto transport = std::make_shared<test::FakeTransport>();
-        const auto session = connect("/api/v1/pair", transport);
-        client::PairingHello hello{"device", "New", "nonce", ""};
-        hello.proof = client::PairingKey::make("AAAA2222", hello.nonce).value().proof(hello, "key");
-        server_->live_message(session, client::to_message(hello));
-        EXPECT_TRUE(wait_until([&] { return !desk_.waiting().empty(); }));
+        const test::ScreenOffer offer(*server_, desk_, "AAAA2222");
         const auto id = desk_.pair("aaaa-2222", name);
         EXPECT_TRUE(id.ok()) << id.error().message;
-        const auto reply = client::read_pairing_reply(transport->sent.wait(1).at(0));
-        server_->live_ended(session);
-        return {reply.value().token, id.value_or(0)};
+        return {offer.token(), id.value_or(0)};
     }
 
     /// Reads a layout that the desk sent.

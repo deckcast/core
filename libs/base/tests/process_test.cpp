@@ -2,6 +2,7 @@
 // Copyright (C) 2026 The DeckCast authors
 
 #include <deckcast/base/process.hpp>
+#include <deckcast/base/text.hpp>
 
 #include <gtest/gtest.h>
 
@@ -50,6 +51,13 @@ TEST(Process, TellsTheElevation) {
     EXPECT_EQ(process_is_elevated(), ::geteuid() == 0);
     EXPECT_EQ(restart_elevated({"--x"}).error().code, ErrorCode::unsupported);
 #endif
+}
+
+/// Each computer has a name for people, without spaces at its ends.
+TEST(Process, GivesTheNameOfTheComputer) {
+    const std::string name = computer_name();
+    EXPECT_FALSE(name.empty());
+    EXPECT_EQ(name, text::trim(name));
 }
 
 }  // namespace

@@ -20,12 +20,12 @@ A `Library` is for one thread at a time, as its connection is. It is not for the
 
 On a server, the library makes its tables in the database of the configuration. Make an empty database for the library, with a UTF-8 character set (MySQL: `utf8mb4`; Firebird: `UTF8`).
 
-`Library::open(config, origin)` and `Library::open(connection, origin)` also give the origin of the changes, for example `"ripper"`. Use the second form with `dc::db::open_profile()`, so that the program uses the shared database (see [db.md](db.md#shared-database)):
+`Library::open(config, origin)` and `Library::open(connection, origin)` also give the origin of the changes, for example `"dub"`. Use the second form with `dc::db::open_profile()`, so that the program uses the shared database (see [db.md](db.md#shared-database)):
 
 ```cpp
 auto profile = dc::db::find_profile();
 auto connection = dc::db::open_profile(profile.value());
-auto library = dc::library::Library::open(std::move(connection).value(), "ripper");
+auto library = dc::library::Library::open(std::move(connection).value(), "dub");
 ```
 
 `connection()` gives the database connection. Use it for a transaction around many changes (see "Transactions").

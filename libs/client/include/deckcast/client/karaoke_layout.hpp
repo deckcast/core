@@ -33,6 +33,9 @@ struct KaraokeSettings {
     ZoneAnchor corner{ZoneAnchor::bottom_right};         ///< The corner of the small window.
     f64 window_width{0.35};  ///< The width of the small window, from min_window_width to max_window_width.
     f64 margin{0.03};        ///< The space at the edges that a TV can hide, as a part of the screen height.
+
+    /// Compares all members.
+    [[nodiscard]] bool operator==(const KaraokeSettings&) const = default;
 };
 
 /// The places of the two zones.

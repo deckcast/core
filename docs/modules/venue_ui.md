@@ -2,7 +2,7 @@
 
 `dc_venue_ui` is layer 5 of core and the screen library of the `venue` kit. It holds the screens that Floor and Vox share. It uses `dc_venue` for the rules and the data, and `dc_app` and `dc_ui` for the window.
 
-This version has the page of the night, the page of the filler music, the two screens of guest mode, and the staff page for the phones of the guests. The crowd screens and the quiz come with their rules.
+This version has the page of the night, the page of the filler music, the two screens of guest mode, the page of the screens in the room, and the staff page for the phones of the guests. The quiz comes with its rules.
 
 ## Contents
 
@@ -14,6 +14,10 @@ This version has the page of the night, the page of the filler music, the two sc
 | `deckcast/venue_ui/filler_page.hpp` | `FillerPage`: the filler music and its rules. `FillerOptions` and `filler_text` |
 | `deckcast/venue_ui/guest_mode_page.hpp` | `GuestModePage` for the staff and `GuestScreen` for the guests. `GuestModeOptions` |
 | `deckcast/venue_ui/guest_page.hpp` | `GuestPage`: the staff page for the phones of the guests. `GuestLink`, `GuestStores` and `GuestInbox` |
+| `deckcast/venue_ui/screens_page.hpp` | `ScreensPage`: adds the screens of the room, selects what they show and sends messages |
+| `deckcast/venue_ui/screen_preview.hpp` | `ScreenPreview`: a small picture of what a screen shows |
+| `deckcast/venue_ui/screens_link.hpp` | `ScreensLink`: reads and changes the screens on a worker thread |
+| `deckcast/venue_ui/venue_program.hpp` | `VenueProgram` and `VenueWindow`: the frame of Floor and Vox |
 | `deckcast/venue_ui/night_text.hpp` | `VenueClock`, and the names and sentences of the screens |
 
 ## Add the page to a program
@@ -94,9 +98,46 @@ Rules for the messages:
 - When two persons answer the same message, the first answer stays, and the second person sees a notice.
 - "Block phone" asks first. The messages and the song requests of the phone go away, and its songs to sing stay.
 
+## Screens in the room
+
+`ScreensPage` controls the screen players of the venue. The rules and the connection are in [dc_venue_screens](venue_screens.md). A build without the network (`DC_WITH_NET=OFF`) does not have the page.
+
+```cpp
+service_ = std::move(dc::venue_screens::ScreenService::start(settings)).value();
+page_ = std::make_unique<dc::venue_ui::ScreensPage>(
+    root, pages.add_page(), post, service_->screens(),
+    dc::venue_ui::ScreensPage::Options{.shows = {ScreenShow::song, ScreenShow::black}, .now = now_ms});
+```
+
+1. Give the choices that the program can show. A program without `ScreenShow::song` has no layouts and no test song.
+2. Call `tick()` each second, also when a different page shows, because it ends the messages.
+3. Destroy the page before the service.
+
+| Part | Contents |
+| --- | --- |
+| Screens in the room | A picture, the name, the state and the choice of each screen. "Change" opens the layout and removes the screen |
+| Buttons for all the screens | The same choice for all, black, the names for 10 seconds, and the test song |
+| Message to the screens | One or two lines for one screen or for all, with an end time |
+| For all the screens | The venue name, the video and the second video |
+
+- The staff adds a screen with the code that it shows. A wrong code opens the dialog again with the reason.
+- A new screen shows its name for 10 seconds, because it can have no other picture yet.
+- The page shows only the number of the new screens, not their names, because a computer on the network can send any name.
+- The picture is a sample. It shows the places of the zones and does not play the video.
+
+## Program frame
+
+`VenueProgram` is the `Application` of Floor and Vox, and `VenueWindow` is their main window. A program gives only its `VenueProgramInfo`: the name, the port and the choices for the screens.
+
+1. The program starts the `ScreenService` in `user_data_folder()/<program>/screens`. When the service cannot start, the window opens and shows the reason.
+2. The window has the page of the screens, the usual commands of a program and the lock of the screen. A program derives `VenueWindow` to add its pages.
+3. The status bar shows the address that a person types on a screen when the network blocks the search.
+
+The option `--port N` replaces the port.
+
 ## Threads
 
-`NightLink` and `GuestLink` are `StoreLink` classes. `NightLink` does all the database work on a worker thread, and the edits run in the order of the calls. Refer to [db.md](db.md). The page reads the plan again only when a program changed a night or a series, or after ten minutes. When the connection is lost, the page shows one notice until the connection is back.
+`NightLink` and `GuestLink` are `StoreLink` classes. `NightLink` does all the database work on a worker thread, and the edits run in the order of the calls. Refer to [db.md](db.md). `ScreensLink` is a `StoreLink` that reads the screens at each poll. The page of the night reads the plan again only when a program changed a night or a series, or after ten minutes. When the connection is lost, the page shows one notice until the connection is back.
 
 ## Tests
 
@@ -104,4 +145,4 @@ The tests use the page of Floor and the page of Vox on one database. The golden 
 
 ## Benchmarks
 
-`dc_venue_ui_bench` measures the sentences of one tick, one tick with a poll of the database, and the picture of the full page. It also measures a search of the guest screen in 10,000 and 100,000 songs.
+`dc_venue_ui_bench` measures the sentences of one tick, one tick with a poll of the database, and the picture of the full page. It also measures a search of the guest screen in 10,000 and 100,000 songs, and one tick and the picture of the page with 8 screens.
