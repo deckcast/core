@@ -65,4 +65,9 @@ protected:
     std::string_view type, std::chrono::milliseconds time = std::chrono::milliseconds(1500),
     const std::atomic<bool>* stop = nullptr, const LocalNetwork& network = {});
 
+/// Gives the IPv4 address of this computer for the other devices on the local network, for example "192.168.1.20". A
+/// computer can have more than one: the address of the way to the internet comes first. Gives an empty text for a
+/// computer with no network.
+[[nodiscard]] std::string local_address();
+
 }  // namespace dc::net

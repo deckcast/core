@@ -210,4 +210,13 @@ std::vector<LocalService> find_local_services(std::string_view type, millisecond
     return collector.services();
 }
 
+/// A network with no way to the internet still has the addresses of its interfaces.
+std::string local_address() {
+    if (const u32 address = detail::outgoing_address(); address != 0 && (address >> 24U) != 127) {
+        return detail::ipv4_text(address);
+    }
+    const auto cards = detail::local_interfaces(false);
+    return cards.empty() ? std::string() : detail::ipv4_text(cards.front().address);
+}
+
 }  // namespace dc::net

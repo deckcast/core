@@ -30,6 +30,10 @@ struct LocalInterface {
 /// Gives the interfaces that are on. With loopback, it gives only the interface inside this computer, for tests.
 [[nodiscard]] std::vector<LocalInterface> local_interfaces(bool loopback);
 
+/// Gives the address that this computer uses for a connection to a different network, or 0 when there is no such way.
+/// It sends nothing.
+[[nodiscard]] u32 outgoing_address();
+
 /// Writes an address, for example "192.168.1.20".
 [[nodiscard]] std::string ipv4_text(u32 address);
 
