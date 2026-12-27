@@ -25,7 +25,7 @@ settings.first = {ScreenShow::song, {}};
 auto service = dc::venue_screens::ScreenService::start(settings);
 ```
 
-`start()` makes the folder, the certificate and the database, opens the port, and tells the network about the program. A process can have only one web server. To add routes of a different part, give `add_routes` to `start()`. `ScreenService::offline()` makes the same service in memory with no port, for a picture of the program and for tests.
+`start()` makes the folder, the certificate and the database, opens the port, and tells the network about the program. A process can have only one web server. To add routes of a different part, give `add_routes` to `start()`. For a part that needs no certificate, such as the guest page, also set `plain`. `ScreenService::offline()` makes the same service in memory with no port, for a picture of the program and for tests.
 
 | Program | Port | First choice |
 | --- | --- | --- |

@@ -45,6 +45,11 @@ public:
     /// Uses the settings of the staff.
     void apply(const venue::GuestSettings& settings);
 
+    /// Tells if there are songs that a guest can request.
+    [[nodiscard]] bool has_songs() const noexcept { return !songs_.songs().empty(); }
+    /// Tells if there are songs that a guest can sing.
+    [[nodiscard]] bool has_songs_to_sing() const noexcept { return !songs_to_sing_.songs().empty(); }
+
     /// Gives the page, for the night, the songs that play and the number of phones.
     [[nodiscard]] GuestSite& site() noexcept { return site_; }
 

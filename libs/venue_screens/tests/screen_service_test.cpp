@@ -4,6 +4,7 @@
 
 #include <deckcast/base/file_bytes.hpp>
 #include <deckcast/client/screen_link.hpp>
+#include <deckcast/net/http.hpp>
 
 #include <gtest/gtest.h>
 
@@ -13,6 +14,7 @@
 #include <string>
 #include <string_view>
 #include <thread>
+#include <utility>
 #include <variant>
 
 #include "live_api.hpp"
@@ -50,14 +52,24 @@ TEST(ScreenService, WorksWithoutANetwork) {
 }
 
 /// The complete way over an encrypted connection: a screen finds the program, a person types its code, and the screen
-/// shows the choice. A route of a different part works on the same server.
+/// shows the choice. A route of a different part works on the same server, and on a port with no certificate.
 TEST(ScreenService, ControlsAScreen) {
     const auto folder = std::filesystem::temp_directory_path() / "dc_screen_service";
     std::filesystem::remove_all(folder);
     const net::LocalNetwork network{39612, true};
     bool routes_added = false;
-    auto started = ScreenService::start({folder / "server", "Vox on BAR-PC", "vox", 0, {ScreenShow::name, {}}, network},
-                                        [&routes_added](server::Api&) { routes_added = true; });
+    auto started = ScreenService::start(
+        {folder / "server", "Vox on BAR-PC", "vox", 0, {ScreenShow::name, {}}, network, {"/open", 0}},
+        [&routes_added](server::Api& api) {
+            routes_added = true;
+            server::Route route;
+            route.pattern = "/open";
+            route.access = server::Access::open;
+            route.handler = [](const server::Caller&, const server::HttpRequest&) {
+                return server::HttpReply::json("{}");
+            };
+            api.router.add(std::move(route));
+        });
     if (!started) {
         // Some packages of Drogon have no TLS, and some builds have no web server.
         GTEST_SKIP() << started.error().message;
@@ -65,6 +77,11 @@ TEST(ScreenService, ControlsAScreen) {
     EXPECT_TRUE(routes_added);
     const auto service = std::move(started).value();
     EXPECT_NE(service->port(), 0);
+    net::HttpRequest page;
+    page.url = "http://127.0.0.1:" + std::to_string(service->plain_port()) + "/open";
+    const auto reply = net::make_curl_client({})->send(page);
+    ASSERT_TRUE(reply.ok()) << reply.error().message;
+    EXPECT_EQ(reply.value().status, 200);
     ASSERT_TRUE(service->screens().set_room({"The Blue Note", "", ""}).ok());
 
     client::ScreenLinkSettings settings;

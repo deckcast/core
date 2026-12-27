@@ -38,8 +38,8 @@ GuestService::GuestService(Stores stores, Options options)
 void GuestService::apply(const venue::GuestSettings& settings) {
     site_.change([this, settings](venue::GuestDesk& desk) {
         settings.apply(desk);
-        desk.songs.hours().on = settings.songs_on && !songs_.songs().empty();
-        desk.singing.hours().on = settings.singing_on && !songs_to_sing_.songs().empty();
+        desk.songs.hours().on = settings.songs_on && has_songs();
+        desk.singing.hours().on = settings.singing_on && has_songs_to_sing();
     });
 }
 

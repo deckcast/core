@@ -22,6 +22,7 @@ Result<std::unique_ptr<ScreenService>> ScreenService::start(const ScreenServiceS
     server::ServerOptions options;
     options.settings.listen = "0.0.0.0";
     options.settings.port = settings.port;
+    options.plain = settings.plain;
     if (const auto made = server::use_own_certificate(options.settings, settings.folder, settings.name); !made) {
         return made.error();
     }

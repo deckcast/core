@@ -6,6 +6,22 @@ It uses `dc_venue` for the rules and `dc_server` for the routes. A program with 
 
 ## Use
 
+`GuestService` has all the parts for a program: the stores, the songs, the rules and the page.
+
+```cpp
+dc::venue_web::GuestService::Options options;
+options.app = "vox";
+service_ = std::move(dc::venue_web::GuestService::open(database, std::move(options))).value();
+service_->apply(settings);                                // The settings of the staff.
+service_->add_routes(api.router);                         // The service must live longer than the server.
+service_->site().set_night(tonight.id, tonight.venue);    // With the night 0, the page is closed.
+```
+
+- A part with no songs is off, also when the staff turns it on. `has_songs()` and `has_songs_to_sing()` tell it.
+- Give the server a [port with plain HTTP](server.md#a-second-port-with-plain-http), because a phone does not know the certificate of the program. `guest_address()` gives the address for the QR code.
+
+A program with its own stores can use `GuestSite` without the service:
+
 ```cpp
 dc::venue_web::GuestSiteOptions options;
 options.venue = "The Anchor";
@@ -19,7 +35,7 @@ auto server = dc::server::make_web_server(std::move(api), server_options);
 The page is at `/tonight`. The site must live longer than the server, and the pools must not change while the site exists.
 
 - `song_started()` and `song_ended()` tell the guests what plays. The songs also go into "Played tonight".
-- `change()` changes the rules or the hours while the server runs.
+- `change()` changes the rules or the hours, and `set_night()` changes the night, while the server runs. These functions do not wait for a request that uses the database. The change applies before the next request.
 - The staff page is `GuestPage` in [dc_venue_ui](venue_ui.md).
 - `phones_now()` gives the number of phones that have the page open.
 
