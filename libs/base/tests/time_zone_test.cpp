@@ -31,7 +31,12 @@ TEST(TimeZone, FixedOffsets) {
 TEST(TimeZone, OfThisComputer) {
     const TimeZone local = TimeZone::local();
     const std::time_t now = std::time(nullptr);
-    std::tm clock = *std::localtime(&now);
+    std::tm clock{};
+#if defined(_WIN32)
+    ASSERT_EQ(localtime_s(&clock, &now), 0);
+#else
+    ASSERT_NE(localtime_r(&now, &clock), nullptr);
+#endif
     const s64 minutes = ((local.to_local_s(now) % 86'400) + 86'400) % 86'400 / 60;
     EXPECT_EQ(minutes, clock.tm_hour * 60 + clock.tm_min) << local.name();
     const auto again = TimeZone::find(local.name());
