@@ -111,6 +111,10 @@ void HttpServer::handle(HttpRequest request, Send reply) {
         return;
     }
     Router::Match match = api_.router.find(request.method, request.path);
+    if (request.plain && !is_plain(match.route, request.path)) {
+        send(no_route(request.method, {}));
+        return;
+    }
     if (match.route == nullptr) {
         send(no_route(request.method, match.allow));
         return;
@@ -131,6 +135,13 @@ void HttpServer::handle(HttpRequest request, Send reply) {
         --waiting_;
         send(with_headers(run(route, request), route));
     });
+}
+
+/// The path must end after the prefix or go on with "/", so that "/tonight-admin" is not below "/tonight".
+bool HttpServer::is_plain(const Route* route, std::string_view path) const noexcept {
+    const std::string& prefix = options_.plain.path;
+    return route != nullptr && route->access == Access::open && !prefix.empty() && path.starts_with(prefix) &&
+           (path.size() == prefix.size() || path[prefix.size()] == '/');
 }
 
 /// An exception of a handler must not end the program or leave the caller with no reply.

@@ -375,6 +375,29 @@ TEST_F(WebServer, Tls) {
     EXPECT_FALSE(send("GET", url("/api/v1/status")).ok());
 }
 
+/// The second port has no certificate and gives only the open routes below its path. The main port gives all of them.
+TEST_F(WebServer, PlainPort) {
+    ServerOptions options;
+    options.plain.path = "/api/v1/status";
+    start(std::move(options));
+    if (!server_) {
+        return;
+    }
+    ASSERT_NE(server_->plain_port(), 0);
+    ASSERT_NE(server_->plain_port(), server_->port());
+    const std::string plain = "http://127.0.0.1:" + std::to_string(server_->plain_port());
+    EXPECT_EQ(send("GET", plain + "/api/v1/status").value().status, 200);
+    EXPECT_EQ(send("GET", url("/api/v1/items/3"), tokens_.reader).value().status, 200);
+    // A correct token does not help, and the answer does not tell that the path exists.
+    for (const char* path : {"/api/v1/items/3", "/api/v1/file", "/api/v1/live", "/", "/api/v1/status-more"}) {
+        EXPECT_EQ(send("GET", plain + path, tokens_.admin).value().status, 404) << path;
+    }
+    client::LiveLink link(live_settings(plain, tokens_.reader), {});
+    link.start();
+    EXPECT_TRUE(wait_until([&] { return !link.message().empty(); }));
+    EXPECT_NE(link.state(), client::LinkState::online);
+}
+
 /// Settings that the framework would answer with the end of the program give an error.
 TEST(WebServerSettings, Mistakes) {
     if (!has_web_server()) {

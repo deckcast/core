@@ -201,6 +201,19 @@ A token is the name of the service, `_` and 64 hexadecimal digits, for example `
 - **Large bodies.** A body over 1 MiB goes to a file in a temporary folder that only the user of the program can read. The folder goes away with the server.
 - **Signals.** `end_on_signals` is for a program with no window: SIGINT and SIGTERM make `wait_for()` give false. A program with a window keeps its own signal handling.
 
+### A second port with plain HTTP
+
+A phone shows a warning for a certificate that a program makes for itself. A page that each person on the local network can open needs a port with no certificate. `ServerOptions::plain` opens it:
+
+```cpp
+options.plain = {.path = "/tonight", .port = 8660};
+```
+
+- The port gives only the routes with `Access::open` below the path. Each other request gets the status 404, also with a correct token.
+- It has no live connections.
+- When a different program uses the port, the system selects one. `plain_port()` gives the number.
+- Texts cross the network with no encryption. Do not use it for a page with a sign-in.
+
 ## Settings
 
 `ServerSettings::bind()` connects the settings to a `SettingsMap`, so that a program can add its own keys.
