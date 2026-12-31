@@ -207,7 +207,7 @@ struct VideoReader::Impl {
 
     /// Opens a decoder for the stream. Returns 0 or the error of FFmpeg.
     int open_decoder(const AVCodec& decoder) {
-        const AVStream& stream = *input->streams[index];
+        AVStream& stream = *input->streams[index];
         codec.reset(avcodec_alloc_context3(&decoder));
         if (!codec) {
             return AVERROR(ENOMEM);
@@ -306,8 +306,13 @@ struct VideoReader::Impl {
         }
     }
 
+    /// Gives the pixel shape of a frame. Some containers, such as Matroska, have it only in the container.
+    [[nodiscard]] AVRational shape_of(AVStream& stream, AVFrame* frame) const {
+        return av_guess_sample_aspect_ratio(input.get(), &stream, frame);
+    }
+
     /// Fills the info from the stream.
-    void describe(const AVStream& stream) {
+    void describe(AVStream& stream) {
         const AVCodecParameters& p = *stream.codecpar;
         info.codec = avcodec_get_name(p.codec_id);
         info.width = static_cast<u32>(p.width);
@@ -315,7 +320,7 @@ struct VideoReader::Impl {
         const AVRational rate = stream.avg_frame_rate.num > 0 ? stream.avg_frame_rate : stream.r_frame_rate;
         info.frame_rate = rate.num > 0 && rate.den > 0 ? av_q2d(rate) : 0.0;
         info.display_aspect =
-            p.height > 0 ? static_cast<f64>(p.width) * pixel_shape(p.sample_aspect_ratio) / p.height : 0.0;
+            p.height > 0 ? static_cast<f64>(p.width) * pixel_shape(shape_of(stream, nullptr)) / p.height : 0.0;
         info.duration = input->duration > 0 ? static_cast<f64>(input->duration) / AV_TIME_BASE : 0.0;
     }
 };
@@ -371,7 +376,7 @@ Result<std::unique_ptr<VideoReader>> VideoReader::open_url(const std::string& ur
     for (unsigned i = 0; i < raw->nb_streams; ++i) {
         raw->streams[i]->discard = static_cast<int>(i) == s.index ? AVDISCARD_DEFAULT : AVDISCARD_ALL;
     }
-    const AVStream& stream = *raw->streams[s.index];
+    AVStream& stream = *raw->streams[s.index];
     if (auto opened = s.choose_decoder(*decoder); !opened.ok()) {
         return opened.error();
     }
@@ -398,6 +403,7 @@ Result<VideoFrame> VideoReader::read() {
         const int rc = avcodec_receive_frame(s.codec.get(), frame.get());
         if (rc == 0) {
             VideoFrame out;
+            frame->sample_aspect_ratio = s.shape_of(*s.input->streams[s.index], frame.get());
             const s64 pts = frame->best_effort_timestamp;
             const f64 regular = s.info.frame_rate > 0.0 ? 1.0 / s.info.frame_rate : kDefaultFrameTime;
             out.duration_ = frame->duration > 0 ? static_cast<f64>(frame->duration) * s.time_base : regular;

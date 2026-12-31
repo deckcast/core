@@ -34,6 +34,7 @@ CodecNames names_of(Codec codec) noexcept {
         case Codec::aac: return {{"aac", nullptr}, "ipod", ".m4a", false};
         case Codec::opus: return {{"libopus", nullptr}, "ogg", ".opus", false};
         case Codec::vorbis: return {{"libvorbis", nullptr}, "ogg", ".ogg", false};
+        case Codec::wav: return {{"pcm_s16le", nullptr}, "wav", ".wav", true};
     }
     return {{nullptr, nullptr}, nullptr, "", false};
 }
@@ -261,6 +262,9 @@ Result<std::unique_ptr<Encoder>> Encoder::create(const std::filesystem::path& fi
     }
     const CodecNames names = names_of(options.codec);
     const AVCodec* codec = find_encoder(options.codec);
+    if (options.codec == Codec::wav && options.bits_per_sample > 16) {
+        codec = avcodec_find_encoder_by_name("pcm_s24le");
+    }
     if (codec == nullptr) {
         return fail(ErrorCode::unsupported, std::string("This FFmpeg build has no encoder for ") + names.extension);
     }
@@ -348,7 +352,12 @@ Result<std::unique_ptr<Encoder>> Encoder::create(const std::filesystem::path& fi
             return av_fail(rc, "Cannot create " + url);
         }
     }
-    rc = avformat_write_header(impl->format.get(), nullptr);
+    AVDictionary* settings = nullptr;
+    if (options.codec == Codec::wav) {
+        av_dict_set(&settings, "rf64", "auto", 0);
+    }
+    rc = avformat_write_header(impl->format.get(), &settings);
+    av_dict_free(&settings);
     if (rc < 0) {
         return av_fail(rc, "Cannot write the file header");
     }

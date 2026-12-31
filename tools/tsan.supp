@@ -44,3 +44,14 @@ race:libonnxruntime.so
 # threads give a report. An OpenSSL 3.6.5 that is built with ThreadSanitizer gives no report: 0 of 1,200 runs of 16
 # threads with RAND_bytes(), and 611 of 1,200 runs without it.
 race:match_key
+
+# The FFmpeg library of vcpkg is not built with ThreadSanitizer. Its encoder threads take their slices and release
+# their pictures through atomics that ThreadSanitizer cannot see. Thus the FFV1 and ProRes encoders of VideoWriter give
+# reports. Often the stack of such a report stops at the function that copies or frees the memory of a picture. An FFmpeg 7.1.1 that is built with ThreadSanitizer gives no report: 0 in 3 runs of 40 pictures with each
+# encoder and 8 threads, and 4 in each run without it.
+race:libavcodec/ffv1
+race:libavcodec/proresenc
+race:libavutil/buffer.c
+race:libavutil/mem.c
+race:libavutil/imgutils.c
+race:libavcodec/frame_thread_encoder.c

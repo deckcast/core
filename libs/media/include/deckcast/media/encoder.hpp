@@ -28,6 +28,7 @@ enum class Codec {
     aac,     ///< AAC-LC (FFmpeg encoder) in an .m4a file.
     opus,    ///< Opus (libopus) in an .opus file. The sample rate becomes 48 kHz.
     vorbis,  ///< Vorbis (libvorbis) in an .ogg file.
+    wav,     ///< PCM in a .wav file. A file of more than 4 GiB becomes an RF64 file.
 };
 
 /// Gives the usual file extension of a codec, with the dot.

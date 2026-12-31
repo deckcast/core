@@ -50,7 +50,7 @@ TEST(Encoder, HasNativeEncoders) {
 /// Checks that FLAC and ALAC give back exactly the 16-bit input, and keep the tags.
 TEST(Encoder, LosslessRoundTrip) {
     const auto in = dc::media::test::make_signal(44100, 44100 + 123);
-    for (const Codec codec : {Codec::flac, Codec::alac}) {
+    for (const Codec codec : {Codec::flac, Codec::alac, Codec::wav}) {
         const TempFile file(std::string("lossless") + dc::media::file_extension(codec));
         EncoderOptions options;
         options.codec = codec;

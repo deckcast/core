@@ -8,6 +8,7 @@ dc_add_library(media
     src/encode_queue.cpp
     src/encoder.cpp
     src/video_reader.cpp
+    src/video_writer.cpp
   DEPS
     deckcast::base
     deckcast::formats
@@ -19,5 +20,6 @@ dc_add_library(media
     tests/encode_queue_test.cpp
     tests/encoder_test.cpp
     tests/video_reader_test.cpp
+    tests/video_writer_test.cpp
   BENCHMARKS
     bench/media_bench.cpp)

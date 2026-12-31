@@ -13,6 +13,8 @@ Build it with `DC_WITH_FFMPEG=ON` (the default). It needs FFmpeg 6.0 or later. C
 | `deckcast/media/encode_queue.hpp` | `EncodeQueue`, `EncodeJob`, `run_encode_job` and `expand_output_template` |
 | `deckcast/media/dvd_video.hpp` | `TvSystem`, `VideoDisc`, `DvdVideoFormat`, `disc_video_format`, `disc_frame_size`, `disc_audio_rate`, `encode_disc_still`, `RgbFrame`, `FrameArea`, `fit_picture`, `DvdStreamWriter`, `DvdClip`, `DvdTitleSource`, `DvdEncodeReport`, `encode_dvd_title`, `RgbaFrame`, `overlay_from_mattes`, `lay_over`, `DvdMenuVideo`, `DvdMenuSource`, `encode_dvd_menu`, `VideoFrameRequest`, `read_video_frames`, `VideoInfo`, `probe_video` and `read_picture` |
 | `deckcast/media/video_reader.hpp` | `VideoReader`, `VideoReaderOptions`, `VideoStreamInfo`, `VideoFrame`, `VideoPlanes`, `VideoScaler` and `RgbaTarget` |
+| `deckcast/media/video_writer.hpp` | `VideoWriter`, `VideoWriterOptions`, `VideoFileKind` and `VideoSoundTrack` |
+| `deckcast/media/video_picture.hpp` | `VideoPicture`: a 4:2:2 picture with 10 bits |
 
 These classes are not for the audio thread, because they allocate and do file I/O. Use them on a loader thread. Send the samples to the audio thread through a `dc::RingBuffer`.
 
@@ -127,6 +129,18 @@ The time of a frame is in seconds from the start of the input. A copy of a `Vide
 `VideoFrame::planes()` gives the Y, U and V pixels of an 8-bit 4:2:0 frame, with its colour matrix and range. Display hardware can show them with no conversion and no scale by the processor.
 
 `BM_VideoRead` and `BM_VideoScale` in `dc_media_bench` measure both.
+
+## Video files for archives and editors
+
+`VideoWriter` writes interlaced 4:2:2 pictures with 10 bits and any number of PCM sound tracks. `VideoFileKind::ffv1` makes a lossless Matroska file. `VideoFileKind::prores` makes a QuickTime file with ProRes 422 HQ.
+
+1. `create()` makes the file from the settings.
+2. For each picture, call `write_picture()`, then `write_sound()` for each track. Then the parts of the file are in a good order.
+3. `finish()` completes the file. Without it, the file is damaged.
+
+The file names the field order, the shape of the pixels and the colour matrix. `BM_VideoWrite` measures both kinds: 4.0 ms for an FFV1 picture and 11 ms for a ProRes picture on 4 processor cores.
+
+`Codec::wav` of `Encoder` writes PCM with 16 or 24 bits. A file that is larger than 4 GB becomes an RF64 file.
 
 ## DVD-Video encode
 
