@@ -77,6 +77,8 @@ dc_add_library(fs
     src/photo_cd.cpp
     src/photo_cd_writer.cpp
     src/fat32.cpp
+    src/game_containers.cpp
+    src/wia.cpp
     src/fat_editor.cpp
     src/fat_image.cpp
     src/exfat_reader.cpp
@@ -198,6 +200,7 @@ dc_add_library(fs
     tests/volume_test.cpp
     tests/record_volume_test.cpp
     tests/checksum_test.cpp
+    tests/game_containers_test.cpp
     tests/packed_image_test.cpp
     tests/photo_cd_test.cpp
     tests/photo_cd_writer_test.cpp
@@ -266,7 +269,7 @@ foreach(lib bzip2 lzma lzfse)
     set(_dc_fs_${lib} 0)
   endif()
 endforeach()
-# The SquashFS reader uses libzstd for zstd images when it is there.
+# The SquashFS and RVZ readers use libzstd when it is there.
 if(TARGET deckcast::zstd)
   target_link_libraries(dc_fs PRIVATE deckcast::zstd)
   set(_dc_fs_zstd 1)

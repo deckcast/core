@@ -57,4 +57,22 @@ enum class DeflateWrap : u8 {
 /// Compresses bytes as one bzip2 stream with blocks of level * 100 kB (1 to 9).
 [[nodiscard]] Result<std::vector<u8>> bzip2_block(std::span<const u8> in, int level);
 
+/// Expands an LZMA file (.lzma) or an xz stream into out. Gives the bytes written.
+[[nodiscard]] Result<usize> xz_decompress(std::span<const u8> in, std::span<u8> out);
+
+/// The parameters of a raw LZMA stream, which has no header.
+struct RawLzma {
+    u32 lc{3};                ///< The literal context bits.
+    u32 lp{0};                ///< The literal position bits.
+    u32 pb{2};                ///< The position bits.
+    u32 dictionary{1 << 16};  ///< The dictionary in bytes. A larger value than that of the writer is permitted.
+    bool lzma2{false};        ///< An LZMA2 stream. It uses only the dictionary.
+};
+
+/// Expands a raw LZMA or LZMA2 stream into out. The stream can have an end marker or not. Gives the bytes written.
+[[nodiscard]] Result<usize> raw_lzma_decompress(std::span<const u8> in, std::span<u8> out, const RawLzma& options);
+
+/// Expands a Zstandard frame into out. Gives the bytes written.
+[[nodiscard]] Result<usize> zstd_decompress(std::span<const u8> in, std::span<u8> out);
+
 }  // namespace dc::fs::detail
