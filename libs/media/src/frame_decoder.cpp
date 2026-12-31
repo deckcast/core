@@ -132,7 +132,9 @@ private:
         if (packets_.empty()) {
             return;
         }
-        groups_.push_back(pool_.submit([this, packets = std::exchange(packets_, {})] { return decode(packets); }));
+        // The library of Visual C++ needs jobs that it can copy, and it cannot copy the packets.
+        auto packets = std::make_shared<const std::vector<PacketPtr>>(std::exchange(packets_, {}));
+        groups_.push_back(pool_.submit([this, packets = std::move(packets)] { return decode(*packets); }));
     }
 
     /// Decodes the packets of a group.
