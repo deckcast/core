@@ -63,9 +63,10 @@ void BM_QuizState(benchmark::State& state) {
     const auto id = quiz.plan(crowd.sample.night).value().questions[0].id;
     (void)quiz.ask(crowd.sample.night, id, crowd.sample.now_ms);
     crowd.sample.now_ms += 1000;
+    const std::string body = R"({"choice":1,"question":)" + std::to_string(id) + "}";
     for (const std::string& cookie : crowd.cookies) {
         auto r = test::request("POST", "/quiz", cookie);
-        r.body = R"({"choice":1,"question":)" + std::to_string(id) + "}";
+        r.body = body;
         (void)crowd.web->send(std::move(r));
     }
     usize next = 0;
