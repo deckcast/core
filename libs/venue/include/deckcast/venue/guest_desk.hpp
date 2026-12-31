@@ -4,7 +4,8 @@
 
 /// @file
 /// The rules of the guest page: what a guest can do on a phone, and when. The parts of the page are song requests with
-/// votes, the sign-up of singers, and messages to the screens. The web page and the staff page use the same rules.
+/// votes, the sign-up of singers, messages to the screens, and the quiz. The web page and the staff page use the same
+/// rules.
 ///
 /// All times are in milliseconds since 1970-01-01 00:00 UTC. The rules do not read a clock.
 
@@ -15,6 +16,7 @@
 #include <deckcast/base/word_filter.hpp>
 #include <deckcast/library/song_requests.hpp>
 #include <deckcast/venue/guest_store.hpp>
+#include <deckcast/venue/quiz_store.hpp>
 #include <deckcast/venue/singer_store.hpp>
 #include <deckcast/venue/song_pool.hpp>
 
@@ -29,7 +31,7 @@ namespace dc::venue {
 enum class GuestAnswer : u8 {
     done,             ///< The request, the song, the vote or the message is in the list.
     voted,            ///< The song was in the list, and has the vote of the guest now.
-    already,          ///< The guest has the song in the list, or voted for it.
+    already,          ///< The guest has the song in the list, voted for it, or answered the question.
     closed,           ///< This part of the page is not open now.
     blocked,          ///< The staff blocked the phone.
     name_needed,      ///< The guest must give a name first.
@@ -71,7 +73,7 @@ struct GuestRules {
 };
 
 /// One part of the guest page. The base class does the tests that are the same for each action of a guest: the hours,
-/// the block and the name. A subclass gives its actions. A new part, for example a quiz, is a new subclass.
+/// the block and the name. A subclass gives its actions. A new part is a new subclass.
 class GuestPart {
 public:
     GuestPart(const GuestPart&) = delete;
@@ -190,6 +192,22 @@ private:
     const text::WordFilter& filter_;
 };
 
+/// The answers to the questions of the quiz.
+class GuestQuiz final : public GuestPart {
+public:
+    /// Takes the rules and the store. The two must live longer than the part.
+    GuestQuiz(const GuestRules& rules, QuizStore& quiz) noexcept : GuestPart(rules), quiz_(quiz) {}
+
+    /// Gives "quiz".
+    [[nodiscard]] std::string_view name() const noexcept override { return "quiz"; }
+
+    /// Answers a question. The first answer of a phone counts, and a second one gives GuestAnswer::already.
+    [[nodiscard]] Result<GuestReply> answer(const GuestPhone& phone, QuizQuestionId question, s64 choice, s64 now_ms);
+
+private:
+    QuizStore& quiz_;
+};
+
 class GuestDesk;
 
 /// All that the staff can change on the guest page. A program saves it, and applies it to the page.
@@ -198,6 +216,7 @@ struct GuestSettings {
     bool songs_on{true};           ///< The switch of the song requests.
     bool singing_on{true};         ///< The switch of the sign-up of singers.
     bool messages_on{true};        ///< The switch of the messages.
+    bool quiz_on{true};            ///< The switch of the quiz. The phones show it only while a quiz runs.
     library::RequestLimits songs;  ///< The limits of the song requests.
     s64 most_waiting{2};           ///< The number of songs that one guest can have in the list of singers.
     GuestMessageLimits messages;   ///< The limits of the messages.
@@ -235,6 +254,7 @@ public:
         GuestStore& guests;               ///< The phones and the messages.
         library::RequestStore& requests;  ///< The requests to the DJ.
         SingerStore& singers;             ///< The singers.
+        QuizStore& quiz;                  ///< The quiz.
         const SongPool& songs;            ///< The songs that a guest can request.
         const SongPool& songs_to_sing;    ///< The songs that a guest can sing.
     };
@@ -273,7 +293,7 @@ public:
     [[nodiscard]] const GuestRules& rules() const noexcept { return rules_; }
 
     /// Gives all the parts, in the order of the page.
-    [[nodiscard]] std::vector<GuestPart*> parts() noexcept { return {&songs, &singing, &messages}; }
+    [[nodiscard]] std::vector<GuestPart*> parts() noexcept { return {&songs, &singing, &messages, &quiz}; }
 
 private:
     NightId night_;
@@ -286,6 +306,7 @@ public:
     GuestSongs songs;        ///< The requests and the votes.
     GuestSinging singing;    ///< The sign-up of singers.
     GuestMessages messages;  ///< The messages to the screens.
+    GuestQuiz quiz;          ///< The answers of the quiz.
 };
 
 }  // namespace dc::venue

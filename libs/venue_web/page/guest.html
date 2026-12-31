@@ -22,7 +22,7 @@
 
   <form id="name-form" class="card" hidden>
     <label for="name">Your name</label>
-    <p class="sub">The host and the DJ see it. It shows on the screens when you sing.</p>
+    <p class="sub">The host and the DJ see it. It shows on the screens when you sing or play the quiz.</p>
     <div class="row"><input id="name" maxlength="60" autocomplete="given-name" required><button>Save</button></div>
   </form>
 
@@ -46,6 +46,15 @@
     <textarea id="message" maxlength="140" rows="3" required></textarea>
     <button>Send</button>
   </form>
+
+  <section id="quiz" class="card" role="tabpanel" hidden>
+    <h2 id="quiz-label" aria-live="polite">Quiz</h2>
+    <p class="big" id="quiz-text"></p>
+    <progress id="quiz-time" max="1" value="1" aria-label="Time to answer"></progress>
+    <div id="quiz-choices"></div>
+    <p id="quiz-result" role="status"></p>
+    <p class="sub" id="quiz-points"></p>
+  </section>
 
   <section id="played" role="tabpanel" hidden>
     <h2>Played tonight</h2>

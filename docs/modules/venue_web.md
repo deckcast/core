@@ -1,6 +1,6 @@
 # dc_venue_web
 
-`dc_venue_web` is layer 3 of core, in the `venue` kit. It is the web page on which guests ask for songs, vote, sign up to sing and send messages to the screens. A guest opens it on a phone, with no app and no sign-in.
+`dc_venue_web` is layer 3 of core, in the `venue` kit. It is the web page on which guests ask for songs, vote, sign up to sing, send messages to the screens and play the quiz. A guest opens it on a phone, with no app and no sign-in.
 
 It uses `dc_venue` for the rules and `dc_server` for the routes. A program with no network (`DC_WITH_NET=OFF`) does not have this library.
 
@@ -25,7 +25,7 @@ A program with its own stores can use `GuestSite` without the service:
 ```cpp
 dc::venue_web::GuestSiteOptions options;
 options.venue = "The Anchor";
-dc::venue_web::GuestSite site({desk, requests, singers, songs, songs_to_sing}, options);
+dc::venue_web::GuestSite site({desk, requests, singers, quiz, songs, songs_to_sing}, options);
 
 dc::server::Api api;
 site.add_routes(api.router);
@@ -55,8 +55,11 @@ All the routes are below `/tonight`. An action has a JSON body, and its reply ha
 | `POST /votes` | `{"request": 3}` |
 | `POST /singing`, `DELETE /singing/{id}` | `{"track": 12}`: adds or removes a song to sing |
 | `POST /messages` | `{"text": "Happy birthday"}`: waits for the staff |
+| `POST /quiz` | `{"question": 5, "choice": 1}`: the index of the answer |
 
-The page reads the state every 5 seconds, and not when it is in the background.
+The page reads the state every 5 seconds, and not when it is in the background. During a quiz it reads the state every second, and also at the start of a question.
+
+`quiz` in the state is null when no quiz runs. The page then does not show that part. The state has the question only after it opens, and the right answer only after the host shows it. Thus a guest cannot find the answer in the data of the browser.
 
 ## Safety
 
@@ -68,4 +71,4 @@ The page reads the state every 5 seconds, and not when it is in the background.
 
 ## Benchmarks
 
-`dc_venue_web_bench` measures the state for one phone with 50, 200 and 1,000 phones, and a search. With 1,000 phones, a state takes about 0.5 ms. These phones ask 200 times a second, which is about 10 percent of the time of the lock. All the phones share the lists, which come from the database once a second.
+`dc_venue_web_bench` measures the state for one phone with 50, 200 and 1,000 phones, and a search. With 1,000 phones, a state takes about 0.5 ms. These phones ask 200 times a second, which is about 10 percent of the time of the lock. During a quiz, each phone asks every second. This is 6 percent of the time for 200 phones, and 50 percent for 1,000 phones. All the phones share the lists, which come from the database once a second.

@@ -5,6 +5,7 @@
 #include <deckcast/net/http.hpp>
 
 #include "phone_test_util.hpp"
+#include "quiz_test_util.hpp"
 #include "site_test_util.hpp"
 
 #include <gtest/gtest.h>
@@ -303,6 +304,72 @@ TEST(GuestSiteWeb, TwoHundredPhones) {
         });
     });
     server.stop();
+}
+
+/// Checks one question on two phones from the start to the points. No phone gets the question or the answer too early.
+TEST_F(GuestSiteTest, PlaysTheQuiz) {
+    Phone maya = phone();
+    Phone jon = phone();
+    EXPECT_EQ(maya.act("/name", {{"name", "Maya"}}), "done");
+    EXPECT_EQ(maya.state()["quiz"], nullptr);
+    dc::venue::QuizStore& quiz = *sample_.quiz;
+    ASSERT_TRUE(quiz.add_round({0, sample_.night, 0, "Round"},
+                               std::vector{dc::venue::test::quiz_question("Q1"), dc::venue::test::quiz_question("Q2")})
+                    .ok());
+    const s64 id = quiz.plan(sample_.night).value().questions[0].id;
+    ASSERT_TRUE(quiz.ask(sample_.night, id, at(0) + 8000).ok());
+
+    sample_.now_ms += 2000;
+    const Json soon = maya.state()["quiz"];
+    EXPECT_EQ(soon["phase"], "ready");
+    EXPECT_EQ(soon["starts_in_ms"], 6000);
+    EXPECT_EQ(soon["number"], 1);
+    EXPECT_EQ(soon["of"], 2);
+    EXPECT_FALSE(soon.contains("text"));
+    EXPECT_FALSE(soon.contains("choices"));
+    const Json right{{"question", id}, {"choice", 1}};
+    EXPECT_EQ(maya.act("/quiz", right), "closed");
+
+    sample_.now_ms += 6000;
+    const Json open = maya.state()["quiz"];
+    EXPECT_EQ(open["phase"], "open");
+    EXPECT_EQ(open["left_ms"], 10'000);
+    EXPECT_EQ(open["choices"].size(), 4U);
+    EXPECT_EQ(open["mine"], nullptr);
+    EXPECT_FALSE(open.contains("right"));
+    EXPECT_EQ(open.dump().find("Artist"), std::string::npos) << "The song tells the answer.";
+    EXPECT_EQ(jon.act("/quiz", right), "name_needed");
+    EXPECT_EQ(jon.act("/name", {{"name", "Jon"}}), "done");
+    EXPECT_EQ(maya.act("/quiz", right), "done");
+    EXPECT_EQ(maya.act("/quiz", {{"question", id}, {"choice", 0}}), "already");
+    for (const Json& wrong : {Json{{"question", id}}, Json{{"question", id}, {"choice", 9}}, Json{{"choice", 1}}}) {
+        EXPECT_EQ(jon.act("/quiz", wrong), "not_in_list");
+    }
+    EXPECT_EQ(jon.act("/quiz", {{"question", id}, {"choice", 0}}), "done");
+    EXPECT_EQ(maya.state()["quiz"]["mine"], 1);
+
+    sample_.now_ms += 10'000;
+    const Json over = jon.state()["quiz"];
+    EXPECT_EQ(over["phase"], "time_up");
+    EXPECT_FALSE(over.contains("right"));
+    EXPECT_EQ(over["points"], 0);
+    ASSERT_TRUE(quiz.show_answer(sample_.night, id, sample_.now_ms).ok());
+    sample_.now_ms += 1000;
+    const Json shown = maya.state()["quiz"];
+    EXPECT_EQ(shown["phase"], "shown");
+    EXPECT_EQ(shown["right"], 1);
+    EXPECT_EQ(shown["points"], 1000);
+    EXPECT_EQ(shown["gained"], 1000);
+    EXPECT_EQ(shown["place"], 1);
+    EXPECT_EQ(shown["players"], 2);
+    EXPECT_EQ(shown.dump().find("Jon"), std::string::npos) << "The name of a guest is not for other guests.";
+    EXPECT_EQ(jon.state()["quiz"]["place"], 2);
+
+    sample_.site->change([](dc::venue::GuestDesk& desk) { desk.quiz.hours().on = false; });
+    EXPECT_EQ(maya.state()["quiz"], nullptr);
+    sample_.site->change([](dc::venue::GuestDesk& desk) { desk.quiz.hours().on = true; });
+    sample_.now_ms += dc::venue::quiz_stays_ms;
+    EXPECT_EQ(maya.state()["quiz"], nullptr);
 }
 
 }  // namespace
