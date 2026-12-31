@@ -67,11 +67,16 @@
 | `deckcast/fs/hfs.hpp` | `HfsInfo`, `HfsFile`, `HfsVolume` (`info`, `root`, `list`, `find`, `read`, `read_resource`, `file_info`, `walk`), `open_hfs`, `has_hfs` and `mac_roman_to_utf8` |
 | `deckcast/fs/hfsplus.hpp` | `HfsPlusInfo`, `HfsPlusFile`, `HfsPlusVolume` (`info`, `root`, `list`, `find`, `read`, `read_resource`, `file_info`, `walk`), `open_hfsplus` and `has_hfsplus` |
 | `deckcast/fs/udf_reader.hpp` | `UdfInfo`, `UdfVolume` (`info`, `root`, `list`, `find`, `read`, `walk`), `kUnrecordedBlock`, `open_udf`, `has_udf` and `udf_cs0_to_utf8` |
+| `deckcast/fs/opera.hpp` | `OperaInfo`, `OperaFile`, `OperaVolume`, `open_opera` and `has_opera`: 3DO discs |
+| `deckcast/fs/xdvdfs.hpp` | `XdvdfsInfo`, `XdvdfsFile`, `XdvdfsVolume`, `kXdvdfsPartitions`, `find_xdvdfs` and `open_xdvdfs`: Xbox and Xbox 360 discs |
+| `deckcast/fs/nintendo_disc.hpp` | `NintendoDiscKind`, `NintendoDiscInfo`, `NintendoVolume`, `read_nintendo_header` and `open_nintendo_disc`: GameCube discs and decrypted Wii partitions |
+| `deckcast/fs/console_disc.hpp` | `ConsoleSystem`, `ConsoleDiscInfo`, `ConsoleProgram`, `identify_console_disc` and `identify_audio_disc`: the game console of a disc |
+| `deckcast/fs/track_volume.hpp` | `TrackVolume`, `wav_sector_header`, `cdxa_sector_header` and `read_raw_sector_file`: tracks and raw sectors as files |
 | `deckcast/fs/iso9660.hpp` | `VolumeInfo`, `IsoTree`, `IsoTreeKind`, `IsoOptions`, `IsoVolume` (`info`, `root`, `list`, `find`, `read`, `walk`, `damaged`), `open_iso9660`, `has_iso9660`, `parse_record_date`, `parse_volume_date` and `joliet_to_utf8` |
 
 ## Volumes
 
-Each file system reader derives from `Volume`: `IsoVolume`, `UdfVolume`, `HfsVolume`, `HfsPlusVolume`, `FatVolume`, `ExfatVolume`, `NtfsVolume`, `AdfsVolume`, `AmigaVolume`, `Apple2Volume`, `CpmVolume`, `D64Volume`, `EmuE4Volume`, `EnsoniqVolume` and `LogicalEvidence`. Code that does not need the facts of one file system keeps a `Volume&` or a `std::unique_ptr<Volume>`.
+Each file system reader derives from `Volume`: `IsoVolume`, `UdfVolume`, `HfsVolume`, `HfsPlusVolume`, `FatVolume`, `ExfatVolume`, `NtfsVolume`, `AdfsVolume`, `AmigaVolume`, `Apple2Volume`, `CpmVolume`, `D64Volume`, `EmuE4Volume`, `EnsoniqVolume`, `OperaVolume`, `XdvdfsVolume`, `NintendoVolume`, `TrackVolume` and `LogicalEvidence`. Code that does not need the facts of one file system keeps a `Volume&` or a `std::unique_ptr<Volume>`.
 
 | Member | Use |
 | --- | --- |
@@ -145,6 +150,10 @@ Rock Ridge (IEEE P1282) keeps POSIX names and attributes in the System Use area 
 A bad continuation area (outside the volume or past the end of its block) marks the folder as damaged. The entry then keeps its ISO 9660 name. `VolumeInfo::rock_ridge` tells that the reader uses Rock Ridge.
 
 CI checks the reader against genisoimage, which is a black box: `tools/rock_ridge_check.py` makes a tree with deep folders, symbolic links and long names, and `dc_disc_image files` must list the same tree.
+
+### CD-ROM XA files
+
+A directory record can have the CD-ROM XA attributes. The reader puts them in `Entry::xa_attributes` (`XaAttribute`) and `Entry::xa_file`. A file with Form 2 or interleaved sectors has 2324 bytes of data in a sector, so its size in the directory is not its real size. The image browser of `dc_fs_jobs` gives these files as raw sectors.
 
 The reader does not read El Torito at this time. The UDF reader is in its own section.
 
@@ -439,7 +448,7 @@ The reader is safe on damaged disks: a file whose chain leaves the disk, or ends
 
 `read_byte_extents()` reads the bytes of a file whose `Extent::block` values are byte offsets in a source. `kHoleExtent` marks an extent of zeros that is not stored.
 
-`RecordVolume<Facts>` (`deckcast/fs/record_volume.hpp`) is the base class of the readers that keep all entries in a table in memory: `AdfsVolume`, `AkaiVolume`, `AmigaVolume`, `Apple2Volume`, `CpmVolume`, `D64Volume`, `EmuE4Volume` and `EnsoniqVolume`. Each record holds the entry and the facts of the file system (`AdfsFile`, `D64File` and so on). The base class gives:
+`RecordVolume<Facts>` (`deckcast/fs/record_volume.hpp`) is the base class of the readers that keep all entries in a table in memory: `AdfsVolume`, `AkaiVolume`, `AmigaVolume`, `Apple2Volume`, `CpmVolume`, `D64Volume`, `EmuE4Volume`, `EnsoniqVolume`, `NintendoVolume`, `OperaVolume` and `XdvdfsVolume`. Each record holds the entry and the facts of the file system (`AdfsFile`, `D64File` and so on). The base class gives:
 
 | Member | Use |
 | --- | --- |
@@ -447,6 +456,7 @@ The reader is safe on damaged disks: a file whose chain leaves the disk, or ends
 | `file_info(entry)` | The facts of a record. It fails with `invalid_argument` for the root and for an entry of another volume |
 | `list(folder)` | The kids of a folder, in the order of the directory. A reader with another folder layout overrides it |
 | `names_match(name, part)` | The case of ASCII letters is not significant |
+| `add_record(folder, record)` | Protected. Adds a record to a folder of a tree, gives it the next ID, and returns the ID |
 | `record_index(entry)` | Protected. Entry::id - 1 by default; E-mu E4 overrides it for its file IDs |
 
 A new reader of this kind derives from `RecordVolume`, fills `records_` (and `root_kids_` and `Record::kids` for a tree), and gives only what is different for its file system.
@@ -718,6 +728,45 @@ The reader is safe on damaged volumes: run lists that go outside the volume, att
 - These images are refused: an image that is already split, an image with solid resources (an `.esd` file), and an image with a resource that is larger than a part.
 
 The tests split images that are made in memory and read back each part. A split of an image from DISM gave the same bytes as `DISM /Split-Image`, except the GUID of the set, and `wimlib-imagex verify` and `apply` accepted the parts as a black-box validator. On Windows, CI makes an image with DISM, splits it with `dc_wim_split`, and DISM applies both images from the parts; each file must have the hash of its source.
+
+## Game discs
+
+Most game consoles with discs use ISO 9660, and `open_iso9660` reads them. These readers are for the others. Each one derives from `RecordVolume` and reads all folders when it opens the disc.
+
+| Reader | Discs | Notes |
+| --- | --- | --- |
+| `open_opera` | 3DO | The volume label is in block 0. A folder is a chain of 2048-byte blocks. An entry can have more than one copy (avatar) of its data; the reader uses the first |
+| `open_xdvdfs` | Xbox, Xbox 360 | `find_xdvdfs` searches the start of the image and the three known places of the game partition (`kXdvdfsPartitions`). A folder is a binary tree of names. The reader does not use recursion, so a damaged tree cannot fill the stack |
+| `open_nintendo_disc` | GameCube | The folder `sys` has the header, the apploader, the program and the file table. The folder `files` has the files of the game. It also reads the data of a decrypted Wii partition, whose offsets are in units of 4 bytes. A complete Wii disc is encrypted and gives `unsupported` |
+
+A damaged entry or folder is left out, and `info().damaged` is then true.
+
+CI checks the XDVDFS reader against `xdvdfs` and the GameCube reader against `wit`. These programs are black boxes. See `tools/game_disc_check.py`. No program was available to check the 3DO reader.
+
+### The console of a disc
+
+`identify_console_disc(source, start, volume)` finds the console from the first two sectors of the data track, the ISO 9660 identifiers and the files of the volume. `ConsoleDiscInfo` gives the title, the product number, the version, the region, the maker, the date and the start program, when the disc has them.
+
+The search is a table of detectors (`kDetectors` in `console_disc.cpp`). To add a system, write a function that fills a `ConsoleDiscInfo`, and add it to the table. The detectors of headers come before the detectors that read files.
+
+| Found by | Systems |
+| --- | --- |
+| A header in the first sectors | Mega-CD, Mega-CD 32X, Saturn, Dreamcast, PC Engine, PC-FX, 3DO, GameCube, Wii, Wii U, Xbox, Xbox 360, FM Towns |
+| A file | PlayStation, PlayStation 2, PlayStation 3, PSP, Neo Geo CD, CD32, CDTV, VIS |
+| The ISO 9660 identifiers | Playdia, CDTV without its trademark file |
+| The audio tracks (`identify_audio_disc`) | Jaguar CD |
+
+LaserActive discs have the headers of a Mega-CD or a PC Engine disc, and FM Towns Marty discs are FM Towns discs. The function cannot tell them apart.
+
+### Tracks as files
+
+The discs of the PC Engine, the PC-FX and the Jaguar have no file system. The programs on them find their data by the sector number. `TrackVolume` shows one file for each track, and one for the start program when the boot sector gives its place:
+
+| Track | File |
+| --- | --- |
+| Audio | A WAV file |
+| Mode 1 | An ISO file with 2048 bytes for each sector |
+| Mode 2, and the program tracks of a Jaguar disc | A file of raw 2352-byte sectors |
 
 ## Disc images
 
@@ -1020,6 +1069,9 @@ The writer does not make 64Base, ADPCM audio or multisession discs. The tests ma
 
 - `BM_IsoWalk`: open a volume with 1600 files in 40 folders and walk it.
 - `BM_IsoWalkRockRidge`: open a Rock Ridge volume and list a folder of 2000 files with NM, PX and TF entries.
+- `BM_OperaOpenWalk`, `BM_XdvdfsOpenWalk` and `BM_NintendoOpenWalk`: open a 3DO, Xbox or GameCube disc with 2000 files in 20 folders and walk it.
+- `BM_IdentifyOtherDisc`: look for the console of a disc that is not for a console.
+- `BM_TrackVolumeRead`: read an audio track of 32 MB as a WAV file in parts of 64 KiB.
 - `BM_HfsOpenWalk`: open an HFS volume with 2000 files in 20 folders and walk it.
 - `BM_HfsPlusOpenWalk`: open an HFS+ volume with 2000 files in 20 folders (4 KiB catalog nodes) and walk it.
 - `BM_HfsPlusRead`: read a file of 8 MiB with 16384 extents, most in the extents overflow file, in parts of 64 KiB.

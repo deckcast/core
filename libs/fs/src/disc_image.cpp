@@ -689,7 +689,8 @@ ImageFormat detect_image_format(const std::filesystem::path& file) {
             return image_format_of(disk);
         }
     }
-    if (has_extension(file, ".iso")) {
+    // A .gcm file is a GameCube disc as 2048-byte sectors.
+    if (has_extension(file, ".iso") || has_extension(file, ".gcm")) {
         return ImageFormat::iso;
     }
     if (has_extension(file, ".toast")) {

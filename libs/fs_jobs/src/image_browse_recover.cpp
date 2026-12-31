@@ -24,6 +24,12 @@ namespace dc::fs_jobs {
 
 namespace {
 
+/// Tells if a file system is a folder tree of an ISO 9660 volume.
+bool is_iso_tree(BrowseFileSystem file_system) noexcept {
+    return file_system == BrowseFileSystem::iso9660 || file_system == BrowseFileSystem::joliet ||
+           file_system == BrowseFileSystem::rock_ridge || file_system == BrowseFileSystem::iso1999;
+}
+
 /// Gives the deleted files of a FAT, exFAT or NTFS volume, or nothing for other file systems.
 std::optional<Result<std::vector<fs::RecoveredFile>>> deleted_files(fs::Volume& volume) {
     if (auto* fat = dynamic_cast<fs::FatVolume*>(&volume)) {
@@ -185,8 +191,7 @@ Result<RecoverReport> ImageBrowser::find_recoverable(const RecoverScan& scan, co
         return fail(ErrorCode::conflict, "The scan was cancelled");
     }
     if (scan.sessions) {
-        if (dynamic_cast<fs::IsoVolume*>(volume_.get()) == nullptr || !source_ ||
-            source_->block_size() != fs::kUserSectorBytes) {
+        if (!is_iso_tree(info_.file_system) || !source_ || source_->block_size() != fs::kUserSectorBytes) {
             report.skipped.push_back("Earlier sessions: they can be read on ISO 9660 discs, not on " + name);
         } else {
             fs::SessionScanOptions options;

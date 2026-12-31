@@ -32,6 +32,12 @@ dc_add_library(fs
     src/clonecd.cpp
     src/disc_containers.cpp
     src/disc_image.cpp
+    src/disc_text.cpp
+    src/console_disc.cpp
+    src/nintendo_disc.cpp
+    src/opera.cpp
+    src/track_volume.cpp
+    src/xdvdfs.cpp
     src/dmg.cpp
     src/dmg_store.cpp
     src/el_torito.cpp
@@ -150,6 +156,8 @@ dc_add_library(fs
     tests/cd_sector_test.cpp
     tests/disc_containers_test.cpp
     tests/disc_image_test.cpp
+    tests/console_disc_test.cpp
+    tests/game_volume_test.cpp
     tests/dmg_test.cpp
     tests/dmg_kinds_test.cpp
     tests/el_torito_test.cpp
@@ -218,6 +226,7 @@ dc_add_library(fs
     tests/wim_split_test.cpp
   BENCHMARKS
     bench/fs_bench.cpp
+    bench/game_disc_bench.cpp
     bench/image_pack_bench.cpp)
 
 # The removable drive back end of each operating system.

@@ -42,6 +42,13 @@
       "libs/fs/*/iso9660.*",
       "tools/rock_ridge_check.py"
     ],
+    "game_discs": [
+      "libs/fs/*/opera.*",
+      "libs/fs/*/xdvdfs.*",
+      "libs/fs/*/nintendo_disc.*",
+      "libs/fs/*/disc_text.*",
+      "tools/game_disc_check.py"
+    ],
     "hfs": [
       "libs/fs/*/hfs.*",
       "libs/fs/*/partition.*",

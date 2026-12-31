@@ -16,6 +16,8 @@
 // "files" writes one line for each entry of the ISO 9660 file system on the first data track (with Rock Ridge or
 // Joliet names when the volume has them): the path, the type (d folder, l symbolic link, f file), and the size and
 // the FNV-1a 64-bit hash of a file or the target of a link. The fields are separated by tab characters.
+// "game-files" writes the same lines for the 3DO Opera, Xbox XDVDFS or GameCube file system of the first data track,
+// and a first line with "3DO", "XDVDFS" or "GameCube" and the label or the title.
 // "hfs-files" writes the same lines for the HFS volume of the first data track (the data fork of each file).
 // "fat-files" writes the same lines for the FAT12, FAT16 or FAT32 volume of a volume image file (not a disc image
 // container), and a first line with the FAT type and the label.
@@ -90,12 +92,15 @@
 #include <deckcast/fs/iso9660.hpp>
 #include <deckcast/fs/isobuster.hpp>
 #include <deckcast/fs/nero.hpp>
+#include <deckcast/fs/nintendo_disc.hpp>
 #include <deckcast/fs/ntfs_reader.hpp>
+#include <deckcast/fs/opera.hpp>
 #include <deckcast/fs/partition.hpp>
 #include <deckcast/fs/recover.hpp>
 #include <deckcast/fs/removable_drive.hpp>
 #include <deckcast/fs/session_scan.hpp>
 #include <deckcast/fs/volume_check.hpp>
+#include <deckcast/fs/xdvdfs.hpp>
 
 #include <algorithm>
 #include <array>
@@ -257,6 +262,43 @@ int print_hfs_files(DiscImage& image) {
     }
     std::fputs("The image has no data track\n", stderr);
     return 1;
+}
+
+/// Writes the entries of a file system of a game console on the first data track, as print_files() does for ISO 9660,
+/// after a line with the file system and its label.
+int print_game_files(DiscImage& image) {
+    const auto& tracks = image.layout().tracks;
+    const auto data =
+        std::find_if(tracks.begin(), tracks.end(), [](const ImageTrack& t) { return t.mode != TrackMode::audio; });
+    if (data == tracks.end()) {
+        std::fputs("The image has no data track\n", stderr);
+        return 1;
+    }
+    auto source = image.track_source(static_cast<usize>(data - tracks.begin()));
+    if (!source.ok()) {
+        std::fprintf(stderr, "%s\n", source.error().message.c_str());
+        return 1;
+    }
+    /// Writes one volume after its first line. A damaged volume gives a bad exit code.
+    const auto print = [](auto& volume, const char* name, const std::string& label) {
+        if (!volume.ok()) {
+            std::fprintf(stderr, "%s\n", volume.error().message.c_str());
+            return 1;
+        }
+        std::printf("%s\t%s\n", name, label.c_str());
+        const int status = print_walk(volume.value());
+        return status != 0 || volume.value().info().damaged ? 1 : 0;
+    };
+    if (has_opera(*source.value())) {
+        auto volume = open_opera(*source.value());
+        return print(volume, "3DO", volume.ok() ? volume.value().info().label : std::string());
+    }
+    if (find_xdvdfs(*source.value())) {
+        auto volume = open_xdvdfs(*source.value());
+        return print(volume, "XDVDFS", std::string());
+    }
+    auto volume = open_nintendo_disc(*source.value());
+    return print(volume, "GameCube", volume.ok() ? volume.value().info().title : std::string());
 }
 
 /// Reads all of a fork of an archive entry and adds its bytes to an FNV-1a hash. It writes the error and gives false
@@ -1050,6 +1092,9 @@ int main(int argc, char** argv) {
     }
     if (command == "files") {
         return print_files(*image.value());
+    }
+    if (command == "game-files") {
+        return print_game_files(*image.value());
     }
     if (command == "hfs-files") {
         return print_hfs_files(*image.value());

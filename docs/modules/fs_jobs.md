@@ -106,6 +106,11 @@ if (browser.ok()) {
 
 - On a disc with more than one session, the browser opens the last session that has a data track. `BrowseOptions::session` selects a different session.
 - When a session has more than one file system, `BrowseInfo::volumes` lists each one: ISO 9660, Rock Ridge, each Joliet descriptor, ISO 9660:1999, UDF, and HFS or HFS+. They are in the list also when they point to the same sectors. `BrowseOptions::volume` selects one by its number. `describe_volume()` gives its text for a list.
+- `BrowseInfo::console` gives the game console of a disc, the title and the product number (`fs::ConsoleDiscInfo`).
+- The browser opens the file systems of 3DO, Xbox, Xbox 360 and GameCube discs. When a disc has a game partition and an ordinary volume (Xbox), the browser opens the game partition, and `BrowseInfo::volumes` has both.
+- A PC Engine, PC-FX or Jaguar disc has no file system. The browser shows its tracks as files.
+- A disc can have its last volume in a later data track (Dreamcast). The browser reads files from all data tracks of the session.
+- A CD-ROM XA file with Form 2 or interleaved sectors is a RIFF file of type CDXA with raw 2352-byte sectors, and a file of CD audio is a WAV file. A read of only 2048 bytes for each sector would lose data.
 - On a hard disk image, the browser opens the first partition that it can read. `BrowseInfo::partitions` lists all the partitions.
 - `extract()` changes the names that are not safe (`safe_file_name()`), so an image cannot write files outside the folder.
 - `find_recoverable()` finds deleted files, lost files and the files of earlier sessions. `extract_recovered()` writes them.
@@ -121,7 +126,7 @@ The browser can open ZIP, 7z, RAR and similar archives only when the build has l
 | `image_browse_open.cpp` | Finds and opens discs, disks, partitions and archives |
 | `image_browse_floppy.cpp` | Opens floppy images and sampler disks |
 | `image_browse_recover.cpp` | Finds recoverable files and plans erases |
-| `browse_volumes.cpp` | Shows archives and sampler files as volumes |
+| `browse_volumes.cpp` | Shows archives, sampler files and files of raw sectors as volumes |
 
 ## Tool
 

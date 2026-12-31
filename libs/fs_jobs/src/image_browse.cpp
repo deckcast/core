@@ -73,6 +73,10 @@ const char* to_string(BrowseFileSystem file_system) noexcept {
         case BrowseFileSystem::sp12: return "E-mu SP-12";
         case BrowseFileSystem::archive: return "Archive";
         case BrowseFileSystem::iso1999: return "ISO 9660:1999";
+        case BrowseFileSystem::opera: return "3DO Opera";
+        case BrowseFileSystem::xdvdfs: return "Xbox XDVDFS";
+        case BrowseFileSystem::nintendo: return "GameCube";
+        case BrowseFileSystem::tracks: return "Tracks";
     }
     return "ISO 9660";
 }

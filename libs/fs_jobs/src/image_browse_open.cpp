@@ -21,10 +21,14 @@
 #include <deckcast/fs/fat_reader.hpp>
 #include <deckcast/fs/hfs.hpp>
 #include <deckcast/fs/hfsplus.hpp>
+#include <deckcast/fs/nintendo_disc.hpp>
 #include <deckcast/fs/ntfs_reader.hpp>
+#include <deckcast/fs/opera.hpp>
 #include <deckcast/fs/partition.hpp>
 #include <deckcast/fs/session_scan.hpp>
+#include <deckcast/fs/track_volume.hpp>
 #include <deckcast/fs/udf_reader.hpp>
+#include <deckcast/fs/xdvdfs.hpp>
 #include <deckcast/fs_jobs/disc_user_source.hpp>
 #include <deckcast/fs_jobs/sample_bank_volume.hpp>
 
@@ -122,6 +126,23 @@ BrowseVolume iso_volume_entry(const fs::IsoTree& tree) {
         case fs::IsoTreeKind::supplementary: out.detail = "supplementary"; break;
     }
     return out;
+}
+
+/// Finds the file system of a game disc that starts at sector 0: XDVDFS, Opera or the file table of a GameCube disc.
+std::optional<BrowseFileSystem> game_file_system(fs::BlockSource& source) {
+    if (source.block_size() != fs::kUserSectorBytes) {
+        return std::nullopt;
+    }
+    if (fs::has_opera(source)) {
+        return BrowseFileSystem::opera;
+    }
+    if (fs::read_nintendo_header(source)) {
+        return BrowseFileSystem::nintendo;
+    }
+    if (fs::find_xdvdfs(source)) {
+        return BrowseFileSystem::xdvdfs;
+    }
+    return std::nullopt;
 }
 
 /// Tells if the name of a file says that it is a TAR archive in a compressed file, which the browser opens as an
@@ -239,6 +260,17 @@ Result<std::unique_ptr<ImageBrowser>> ImageBrowser::open_disc_browser(const std:
         }
     }
     if (!track) {
+        // The program of a Jaguar disc is in audio tracks.
+        if (auto console = fs::identify_audio_disc(*disc.value()); console.known() && !options.session) {
+            std::unique_ptr<ImageBrowser> browser(new ImageBrowser());
+            browser->info_.format = format;
+            browser->info_.sessions = static_cast<int>(layout.sessions.size());
+            browser->info_.estimated = layout.estimated;
+            browser->info_.blocks = static_cast<u64>(std::max(layout.end(), 0));
+            browser->image_ = std::move(disc.value());
+            browser->open_track_volume(std::move(console));
+            return browser;
+        }
         return fail(ErrorCode::not_found, options.session
                                               ? "Session " + std::to_string(*options.session) + " has no data track"
                                               : std::string("The image has no data track"));
@@ -270,13 +302,54 @@ Result<std::unique_ptr<ImageBrowser>> ImageBrowser::open_disc_browser(const std:
         // The bytes of the file are the bytes of the disk: a hard disk image (.img, .dd) can be written in place.
         browser->plain_disk_ = true;
     } else {
-        browser->source_ = std::make_unique<DiscUserSource>(*disc.value(), static_cast<u64>(t.end));
+        // The files of a Dreamcast disc can be in a later data track of the session, after audio tracks.
+        s32 end = t.end;
+        for (const auto& x : layout.tracks) {
+            if (x.session == session && x.mode != fs::TrackMode::audio) {
+                end = std::max(end, x.end);
+            }
+        }
+        browser->source_ = std::make_unique<DiscUserSource>(*disc.value(), static_cast<u64>(end));
     }
     browser->image_ = std::move(disc.value());
-    if (auto opened = browser->open_volume(static_cast<u64>(t.start), options); !opened.ok()) {
+    if (auto opened = browser->open_data_track(static_cast<u64>(t.start), options); !opened.ok()) {
         return opened.error();
     }
     return browser;
+}
+
+/// Makes the volume of the tracks and keeps the facts of the disc.
+void ImageBrowser::open_track_volume(fs::ConsoleDiscInfo disc) {
+    volume_ = std::make_unique<fs::TrackVolume>(*image_, disc);
+    info_.file_system = BrowseFileSystem::tracks;
+    info_.label = disc.title;
+    info_.console = std::move(disc);
+}
+
+/// Opens the volume first, because the detectors read files of it. The files of a CD-ROM XA disc that need raw sectors
+/// get them from the image.
+Result<void> ImageBrowser::open_data_track(u64 start, const BrowseOptions& options) {
+    auto opened = open_volume(start, options);
+    // A disk without a disc file system has no file of a console. A search in its folders would open its sample banks.
+    const bool disc_volume = opened.ok() && !info_.volumes.empty();
+    auto console = fs::identify_console_disc(*source_, start, disc_volume ? volume_.get() : nullptr);
+    if (!opened.ok()) {
+        if (console.tracks_only() && image_ != nullptr) {
+            open_track_volume(std::move(console));
+            return {};
+        }
+        return opened;
+    }
+    /// Tells if a track has Mode 2 sectors, the sectors of CD-ROM XA.
+    const auto mode2 = [](const fs::ImageTrack& t) { return t.mode == fs::TrackMode::mode2; };
+    if (image_ != nullptr && std::any_of(image_->layout().tracks.begin(), image_->layout().tracks.end(), mode2)) {
+        volume_ = detail::make_raw_file_volume(std::move(volume_), *image_);
+    }
+    info_.console = std::move(console);
+    if (info_.label.empty()) {
+        info_.label = info_.console.title;
+    }
+    return {};
 }
 
 /// Opens the files of logical evidence. The evidence has one "session" and no data track.
@@ -321,9 +394,10 @@ Result<void> ImageBrowser::open_hfs_volume() {
     return {};
 }
 
-/// Lists the file systems of the track: each folder tree of the ISO 9660 volume of the session, then UDF and HFS when
-/// the track starts at sector 0. Then it opens the one of the options. Without one, HFS comes first when the options
-/// prefer it, then UDF, then the ISO 9660 tree with the most complete names, then HFS.
+/// Lists the file systems of the track: each folder tree of the ISO 9660 volume of the session, then UDF, HFS and the
+/// file system of a game disc when the track starts at sector 0. Then it opens the one of the options. Without one, HFS
+/// comes first when the options prefer it, then the game disc, then UDF, then the ISO 9660 tree with the most complete
+/// names, then HFS.
 Result<void> ImageBrowser::open_volume(u64 start, const BrowseOptions& options) {
     auto& source = *source_;
     // UDF and HFS are at the start of the disc. ISO 9660 of a later session starts at its first data track.
@@ -334,10 +408,11 @@ Result<void> ImageBrowser::open_volume(u64 start, const BrowseOptions& options) 
     // HFS+ in a partition of a hybrid disc counts here too. Without ISO 9660, open_disk_volume() lists the partitions.
     const bool hfs_here = start == 0 && (fs::has_hfs(source) || hfsplus_at_start(source) ||
                                          ((iso.ok() || udf_here) && fs::has_hfsplus(source)));
+    const auto game = start == 0 ? game_file_system(source) : std::nullopt;
     info_.has_iso = iso.ok();
     info_.has_udf = udf_here;
     info_.has_hfs = hfs_here;
-    if (!iso.ok() && !udf_here && !hfs_here) {
+    if (!iso.ok() && !udf_here && !hfs_here && !game) {
         const Error why{ErrorCode::unsupported,
                         "Track " + std::to_string(info_.track) +
                             " has no file system that can be read here (ISO 9660, Joliet, Rock Ridge, "
@@ -365,6 +440,10 @@ Result<void> ImageBrowser::open_volume(u64 start, const BrowseOptions& options) 
         const int number = add({0, BrowseFileSystem::udf, {}, 0});
         order.insert(options.prefer_iso ? order.end() : order.begin(), number);
     }
+    if (game) {
+        // The other file systems of an Xbox disc have only a video that asks for an Xbox.
+        order.insert(order.begin(), add({0, *game, {}, 0}));
+    }
     if (hfs_here) {
         const int number = add({0, fs::has_hfsplus(source) ? BrowseFileSystem::hfsplus : BrowseFileSystem::hfs, {}, 0});
         order.insert(options.prefer_hfs ? order.begin() : order.end(), number);
@@ -390,10 +469,27 @@ Result<void> ImageBrowser::open_volume(u64 start, const BrowseOptions& options) 
     return *first_error;
 }
 
-/// Opens UDF, HFS or HFS+, or the folder tree of an ISO 9660 volume. The ISO 9660 trees are at the start of the list,
-/// in the order of the reader.
+/// Opens the file system of a game disc, UDF, HFS or HFS+, or the folder tree of an ISO 9660 volume. The ISO 9660 trees
+/// are at the start of the list, in the order of the reader.
 Result<void> ImageBrowser::open_listed_volume(u64 start, const BrowseVolume& volume) {
     auto& source = *source_;
+    /// Keeps the open volume of a game disc. A volume that did not open gives its error.
+    const auto keep_game = [&](auto&& opened) -> Result<void> {
+        if (!opened.ok()) {
+            return opened.error();
+        }
+        info_.file_system = volume.file_system;
+        info_.label = label_of(opened.value());
+        info_.blocks = source.block_count();
+        volume_ = detail::own(std::move(opened.value()));
+        return {};
+    };
+    switch (volume.file_system) {
+        case BrowseFileSystem::opera: return keep_game(fs::open_opera(source));
+        case BrowseFileSystem::xdvdfs: return keep_game(fs::open_xdvdfs(source));
+        case BrowseFileSystem::nintendo: return keep_game(fs::open_nintendo_disc(source));
+        default: break;
+    }
     if (volume.file_system == BrowseFileSystem::hfs || volume.file_system == BrowseFileSystem::hfsplus) {
         return open_hfs_volume();
     }
@@ -645,7 +741,7 @@ Result<std::unique_ptr<ImageBrowser>> open_source_browser(std::unique_ptr<fs::Bl
     browser->info_.disc = track.disc;
     browser->session_starts_ = track.session_starts;
     browser->source_ = std::move(source);
-    if (auto opened = browser->open_volume(track.start, options); !opened.ok()) {
+    if (auto opened = browser->open_data_track(track.start, options); !opened.ok()) {
         return opened.error();
     }
     return browser;

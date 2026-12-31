@@ -4,7 +4,8 @@
 
 /// @file
 /// The base class of the readers that keep all entries of a volume in a table in memory: the floppy and sampler
-/// readers (ADFS, Akai, Amiga, Apple II, CP/M, Commodore, E-mu E4, Ensoniq). Each record holds an entry, with the
+/// readers (ADFS, Akai, Amiga, Apple II, CP/M, Commodore, E-mu E4, Ensoniq) and the game disc readers (3DO, Xbox,
+/// GameCube). Each record holds an entry, with the
 /// byte extents of its data in the source, and the facts that the file system keeps for it. The base class reads
 /// files through the extents, gives the facts of an entry, lists the folders of a tree of records, and compares names
 /// without the case of ASCII letters. A reader gives only what is different for its file system.
@@ -18,6 +19,7 @@
 #include <optional>
 #include <span>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 namespace dc::fs {
@@ -109,6 +111,16 @@ protected:
             out.push_back(records_[static_cast<usize>(k - 1)].entry);
         }
         return out;
+    }
+
+    /// Adds a record to the end of the table and to the contents of a folder (0 for the root). It sets Entry::id and
+    /// gives it.
+    u64 add_record(u64 folder, Record record) {
+        const u64 id = records_.size() + 1;
+        record.entry.id = id;
+        records_.push_back(std::move(record));
+        (folder == 0 ? root_kids_ : records_[static_cast<usize>(folder - 1)].kids).push_back(id);
+        return id;
     }
 
     /// Gives the entries of all records, in the order of the table.
