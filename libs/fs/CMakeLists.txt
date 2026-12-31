@@ -53,6 +53,9 @@ dc_add_library(fs
     src/kryoflux.cpp
     src/scp.cpp
     src/hfe.cpp
+    src/imd.cpp
+    src/qdos.cpp
+    src/sector_grid.cpp
     src/cpm.cpp
     src/cpm_make.cpp
     src/pc98.cpp
@@ -172,6 +175,8 @@ dc_add_library(fs
     tests/kryoflux_test.cpp
     tests/scp_test.cpp
     tests/hfe_test.cpp
+    tests/imd_test.cpp
+    tests/qdos_test.cpp
     tests/cpm_test.cpp
     tests/pc98_test.cpp
     tests/msa_test.cpp

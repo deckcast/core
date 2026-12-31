@@ -3,10 +3,11 @@
 #pragma once
 
 /// @file
-/// A reader of the floppy disks of the Akai S900, S950, S1000, S1100, S2000, S2800, S3000 and S3200 samplers (roadmap
-/// of Dub, milestone 5, step 9). The layout comes from a black-box study of the public Akai factory library disks on
-/// the Internet Archive (the S900 SL500, S950 SL5000 and S1000 SL1000 libraries, and S3000 factory disks), and from the
-/// public prose note that the S1000 uses its own character code for names. No program source was read.
+/// A reader and a maker of the floppy disks of the Akai S900, S950, S1000, S1100, S2000, S2800, S3000 and S3200
+/// samplers (roadmap of Dub, milestone 5, step 9). The layout comes from a black-box study of the public Akai factory
+/// library disks on the Internet Archive (the S900 SL500, S950 SL5000 and S1000 SL1000 libraries, and S3000 factory
+/// disks), and from the public prose note that the S1000 uses its own character code for names. No program source was
+/// read.
 ///
 /// The layout:
 /// - The disk has blocks of 1024 bytes: 800 on a double density floppy, 1600 on a high density floppy.
@@ -20,9 +21,13 @@
 ///   settings, "D" drum settings). An S1000 name is 12 characters in the Akai code (0 to 9 are the digits, 10 is a
 ///   space, 11 to 36 are A to Z, then "#", "+", "-" and ".") and an S1000 type is a lowercase letter ("s" sample, "p"
 ///   program, "d" drum settings, "x" effects, "q" cue list, "t" take list, "m" multi).
-/// - An S3000 disk marks 17 system blocks (4000h) in the FAT, not 5. Its directory is at byte 1400h, after the FAT,
+/// - The FAT of an S1000 disk marks 4 system blocks (4000h) on a double density floppy and 5 on a high density floppy.
+/// - An S3000 disk marks 17 system blocks (4000h) in the FAT. Its directory is at byte 1400h, after the FAT,
 ///   with 512 entries. Its names are in the Akai code, and its file types are the S1000 types, often with bit 7 set
 ///   (F3h is a sample, F0h a program, EDh a multi).
+/// - An S1000 or S3000 disk has its label after the FAT: 12 characters in the Akai code, then the version of the
+/// system.
+///   Bytes 22 and 23 of a directory entry hold the same version.
 
 #include <deckcast/base/result.hpp>
 #include <deckcast/base/types.hpp>
@@ -84,5 +89,25 @@ private:
 /// Opens the Akai floppy of a source. It fails with parse for a source without an Akai disk. A file whose chain leaves
 /// the disk or ends before its size is left out.
 [[nodiscard]] Result<AkaiVolume> open_akai(BlockSource& source);
+
+/// The file types of a sample.
+inline constexpr u8 kAkaiS900Sample = 'S';
+inline constexpr u8 kAkaiS1000Sample = 's';
+inline constexpr u8 kAkaiS3000Sample = 0xF3;
+
+/// A file to put on a new Akai image.
+struct AkaiNewFile {
+    std::string name;  ///< The name. Letters become capitals, and a character that the sampler does not have becomes
+                       ///< a space. It has at most 10 characters for S900 and 12 for the others.
+    u8 type{0};        ///< The file type (kAkaiS900Sample and others).
+    std::vector<u8> data;  ///< The bytes of the file.
+};
+
+/// Makes the image of an Akai floppy with the files, one after the other, and a label ("NOT NAMED" when label is empty;
+/// an S900 disk has no label). The disk has no system. It fails with
+/// invalid_argument for a type that the family does not have, two files with the same name and type, a file without
+/// data, more than 64 files (512 for S3000), or files that do not fit.
+[[nodiscard]] Result<std::vector<u8>> make_akai_image(AkaiFamily family, bool high_density,
+                                                      std::span<const AkaiNewFile> files, std::string_view label = {});
 
 }  // namespace dc::fs

@@ -6,6 +6,7 @@
 #include "browse_volumes.hpp"
 
 #include <deckcast/base/path.hpp>
+#include <deckcast/formats/cmi_voice.hpp>
 #include <deckcast/formats/ensoniq_instrument.hpp>
 #include <deckcast/formats/sp12.hpp>
 #include <deckcast/fs/adfs.hpp>
@@ -18,9 +19,11 @@
 #include <deckcast/fs/ensoniq.hpp>
 #include <deckcast/fs/fat_reader.hpp>
 #include <deckcast/fs/hfe.hpp>
+#include <deckcast/fs/imd.hpp>
 #include <deckcast/fs/kryoflux.hpp>
 #include <deckcast/fs/msa.hpp>
 #include <deckcast/fs/pc98.hpp>
+#include <deckcast/fs/qdos.hpp>
 #include <deckcast/fs/scp.hpp>
 #include <deckcast/fs/session_scan.hpp>
 #include <deckcast/fs_jobs/disc_user_source.hpp>
@@ -70,8 +73,24 @@ bool d64_size(const std::filesystem::path& file) {
 
 }  // namespace
 
+/// Fills the facts that all floppy images share.
+std::unique_ptr<ImageBrowser> ImageBrowser::make_floppy_browser(BrowseFileSystem file_system, std::string label,
+                                                                u64 bytes) {
+    std::unique_ptr<ImageBrowser> browser(new ImageBrowser());
+    auto& info = browser->info_;
+    info.format = fs::ImageFormat::unknown;
+    info.file_system = file_system;
+    info.label = std::move(label);
+    info.session = 1;
+    info.sessions = 1;
+    info.track = 1;
+    info.blocks = (bytes + fs::kUserSectorBytes - 1) / fs::kUserSectorBytes;
+    return browser;
+}
+
 /// Opens an HFE file, a KryoFlux dump (a trackCC.H.raw file and the other track files of its folder), an SCP file, a
-/// PC-98 image or an Atari ST MSA file through its decoded sectors (then FAT, Ensoniq and the other disk file systems),
+/// PC-98 image, an ImageDisk file or an Atari ST MSA file through its decoded sectors (then FAT, Ensoniq and the other
+/// disk file systems), a Fairlight CMI disk or voice,
 /// a D64 file (named ".d64", or of the size of a D64 image with a D64 BAM) with 1-byte blocks, an Acorn ADFS image, an
 /// Amiga ADF image, an Apple II image or a CP/M disk image.
 Result<std::unique_ptr<ImageBrowser>> ImageBrowser::open_floppy_browser(const std::filesystem::path& image,
@@ -81,12 +100,14 @@ Result<std::unique_ptr<ImageBrowser>> ImageBrowser::open_floppy_browser(const st
     const bool scp = fs::is_scp_file(image);
     const bool pc98 = fs::is_pc98_image_file(image);
     const bool gkh = fs::is_gkh_file(image);
-    if (hfe || kryoflux || scp || pc98 || gkh || fs::is_msa_file(image)) {
+    const bool imd = fs::is_imd_file(image);
+    if (hfe || kryoflux || scp || pc98 || gkh || imd || fs::is_msa_file(image)) {
         auto source = hfe        ? fs::open_hfe_source(image)
                       : kryoflux ? fs::open_kryoflux_source(image)
                       : scp      ? fs::open_scp_source(image)
                       : pc98     ? fs::open_pc98_source(image)
                       : gkh      ? fs::open_gkh_source(image)
+                      : imd      ? fs::open_imd_source(image)
                                  : fs::open_msa_source(image);
         if (!source.ok()) {
             return source.error();
@@ -99,15 +120,17 @@ Result<std::unique_ptr<ImageBrowser>> ImageBrowser::open_floppy_browser(const st
         browser->info_.blocks = source.value()->block_count();
         browser->session_starts_.push_back(0);
         browser->source_ = std::move(source.value());
-        const Error why{ErrorCode::unsupported,
-                        std::string("The floppy disk of the ") +
-                            (hfe        ? "HFE file"
-                             : kryoflux ? "KryoFlux dump"
-                             : scp      ? "SCP file"
-                             : pc98     ? "PC-98 image"
-                             : gkh      ? "GKH image"
-                                        : "MSA file") +
-                            " has no file system that can be read here (FAT, Amiga, CP/M or an Ensoniq disk)"};
+        const Error why{
+            ErrorCode::unsupported,
+            std::string("The floppy disk of the ") +
+                (hfe        ? "HFE file"
+                 : kryoflux ? "KryoFlux dump"
+                 : scp      ? "SCP file"
+                 : pc98     ? "PC-98 image"
+                 : gkh      ? "GKH image"
+                 : imd      ? "ImageDisk file"
+                            : "MSA file") +
+                " has no file system that can be read here (FAT, Amiga, CP/M, an Ensoniq disk or a Fairlight disk)"};
         if (auto opened = browser->open_disk_volume(options, why); !opened.ok()) {
             return opened.error();
         }
@@ -128,14 +151,8 @@ Result<std::unique_ptr<ImageBrowser>> ImageBrowser::open_floppy_browser(const st
         if (!volume.ok()) {
             return volume.error();
         }
-        std::unique_ptr<ImageBrowser> browser(new ImageBrowser());
-        browser->info_.format = fs::ImageFormat::unknown;
-        browser->info_.file_system = BrowseFileSystem::amiga;
-        browser->info_.label = volume.value().info().label;
-        browser->info_.session = 1;
-        browser->info_.sessions = 1;
-        browser->info_.track = 1;
-        browser->info_.blocks = volume.value().info().blocks / 4;
+        auto browser = make_floppy_browser(BrowseFileSystem::amiga, volume.value().info().label,
+                                           volume.value().info().blocks * fs::kAmigaBlockBytes);
         browser->source_ = std::move(source.value());
         browser->volume_ = detail::own(std::move(volume.value()));
         return browser;
@@ -170,17 +187,14 @@ Result<std::unique_ptr<ImageBrowser>> ImageBrowser::open_floppy_browser(const st
         if (!volume.ok()) {
             return volume.error();
         }
-        std::unique_ptr<ImageBrowser> browser(new ImageBrowser());
-        browser->info_.format = fs::ImageFormat::unknown;
-        browser->info_.file_system = BrowseFileSystem::d64;
-        browser->info_.label = volume.value().info().label;
-        browser->info_.session = 1;
-        browser->info_.sessions = 1;
-        browser->info_.track = 1;
-        browser->info_.blocks = (source.value()->block_count() + fs::kUserSectorBytes - 1) / fs::kUserSectorBytes;
+        auto browser =
+            make_floppy_browser(BrowseFileSystem::d64, volume.value().info().label, source.value()->block_count());
         browser->source_ = std::move(source.value());
         browser->volume_ = detail::own(std::move(volume.value()));
         return browser;
+    }
+    if (auto cmi = open_cmi_browser(image); cmi.ok() || cmi.error().code != ErrorCode::not_found) {
+        return cmi;
     }
     if (auto cpm = open_cpm_browser(image); cpm.ok() || cpm.error().code != ErrorCode::not_found) {
         return cpm;
@@ -215,14 +229,7 @@ Result<std::unique_ptr<ImageBrowser>> ImageBrowser::open_apple2_browser(const st
     if (!volume.ok()) {
         return volume.error();
     }
-    std::unique_ptr<ImageBrowser> browser(new ImageBrowser());
-    browser->info_.format = fs::ImageFormat::unknown;
-    browser->info_.file_system = BrowseFileSystem::apple2;
-    browser->info_.label = volume.value().info().label;
-    browser->info_.session = 1;
-    browser->info_.sessions = 1;
-    browser->info_.track = 1;
-    browser->info_.blocks = (size + fs::kUserSectorBytes - 1) / fs::kUserSectorBytes;
+    auto browser = make_floppy_browser(BrowseFileSystem::apple2, volume.value().info().label, size);
     browser->source_ = std::move(source.value());
     browser->volume_ = detail::own(std::move(volume.value()));
     return browser;
@@ -241,14 +248,7 @@ Result<std::unique_ptr<ImageBrowser>> ImageBrowser::open_sp12_browser(std::uniqu
     if (!disk.ok() || disk.value().samples().empty()) {
         return fail(ErrorCode::not_found, "The file is not an E-mu SP-12 disk");
     }
-    std::unique_ptr<ImageBrowser> browser(new ImageBrowser());
-    browser->info_.format = fs::ImageFormat::unknown;
-    browser->info_.file_system = BrowseFileSystem::sp12;
-    browser->info_.label = "SP-12";
-    browser->info_.session = 1;
-    browser->info_.sessions = 1;
-    browser->info_.track = 1;
-    browser->info_.blocks = (image.size() + fs::kUserSectorBytes - 1) / fs::kUserSectorBytes;
+    auto browser = make_floppy_browser(BrowseFileSystem::sp12, "SP-12", image.size());
     browser->source_ = std::move(source);
     browser->volume_ = std::make_unique<SampleBankVolume>(std::make_unique<formats::Sp12Disk>(std::move(disk.value())));
     return browser;
@@ -280,14 +280,7 @@ Result<std::unique_ptr<ImageBrowser>> ImageBrowser::open_efe_browser(const std::
     if (!instrument.ok()) {
         return instrument.error();
     }
-    std::unique_ptr<ImageBrowser> browser(new ImageBrowser());
-    browser->info_.format = fs::ImageFormat::unknown;
-    browser->info_.file_system = BrowseFileSystem::ensoniq;
-    browser->info_.label = instrument.value().name();
-    browser->info_.session = 1;
-    browser->info_.sessions = 1;
-    browser->info_.track = 1;
-    browser->info_.blocks = (size + fs::kUserSectorBytes - 1) / fs::kUserSectorBytes;
+    auto browser = make_floppy_browser(BrowseFileSystem::ensoniq, instrument.value().name(), size);
     browser->volume_ =
         std::make_unique<SampleBankVolume>(std::make_unique<formats::EnsoniqInstrument>(std::move(instrument.value())));
     return browser;
@@ -320,16 +313,47 @@ Result<std::unique_ptr<ImageBrowser>> ImageBrowser::open_adfs_browser(const std:
     if (!volume.ok()) {
         return volume.error();
     }
-    std::unique_ptr<ImageBrowser> browser(new ImageBrowser());
-    browser->info_.format = fs::ImageFormat::unknown;
-    browser->info_.file_system = BrowseFileSystem::adfs;
-    browser->info_.label = volume.value().info().label;
-    browser->info_.session = 1;
-    browser->info_.sessions = 1;
-    browser->info_.track = 1;
-    browser->info_.blocks = (size + fs::kUserSectorBytes - 1) / fs::kUserSectorBytes;
+    auto browser = make_floppy_browser(BrowseFileSystem::adfs, volume.value().info().label, size);
     browser->source_ = std::move(source.value());
     browser->volume_ = detail::own(std::move(volume.value()));
+    return browser;
+}
+
+/// Looks at the size first: a voice has 21888 bytes, and a disk 256256 or 512512.
+Result<std::unique_ptr<ImageBrowser>> ImageBrowser::open_cmi_browser(const std::filesystem::path& image) {
+    std::error_code ec;
+    const auto size = std::filesystem::file_size(image, ec);
+    const bool voice = size == formats::kCmiVoiceBytes && lower_extension(image) == ".vc";
+    if (ec || (!voice && size != fs::kQdosSingleSidedBytes && size != fs::kQdosDoubleSidedBytes)) {
+        return fail(ErrorCode::not_found, "The file is not a Fairlight CMI disk or voice");
+    }
+    auto source = fs::FileSource::open(image, fs::kQdosSectorBytes);
+    if (!source.ok()) {
+        return source.error();
+    }
+    if (voice) {
+        std::vector<u8> bytes(formats::kCmiVoiceBytes);
+        if (auto r = source.value()->read_bytes(0, bytes); !r.ok()) {
+            return r.error();
+        }
+        const std::string name = path_to_utf8(image.stem());
+        auto opened = formats::open_cmi_voice(bytes, name);
+        if (!opened.ok()) {
+            return opened.error();
+        }
+        auto browser = make_floppy_browser(BrowseFileSystem::cmi_voice, name, size);
+        browser->volume_ =
+            std::make_unique<SampleBankVolume>(std::make_unique<formats::CmiVoice>(std::move(opened.value())));
+        return browser;
+    }
+    if (!fs::has_qdos(*source.value())) {
+        return fail(ErrorCode::not_found, "The file is not a Fairlight CMI disk");
+    }
+    auto browser = make_floppy_browser(BrowseFileSystem::qdos, {}, size);
+    browser->source_ = std::move(source.value());
+    if (auto opened = browser->open_part_volume(nullptr); !opened.ok()) {
+        return opened.error();
+    }
     return browser;
 }
 
@@ -358,14 +382,7 @@ Result<std::unique_ptr<ImageBrowser>> ImageBrowser::open_cpm_browser(const std::
     if (!volume.ok()) {
         return volume.error();
     }
-    std::unique_ptr<ImageBrowser> browser(new ImageBrowser());
-    browser->info_.format = fs::ImageFormat::unknown;
-    browser->info_.file_system = BrowseFileSystem::cpm;
-    browser->info_.label = volume.value().label();
-    browser->info_.session = 1;
-    browser->info_.sessions = 1;
-    browser->info_.track = 1;
-    browser->info_.blocks = (size + fs::kUserSectorBytes - 1) / fs::kUserSectorBytes;
+    auto browser = make_floppy_browser(BrowseFileSystem::cpm, volume.value().label(), size);
     browser->source_ = std::move(source.value());
     browser->volume_ = detail::own(std::move(volume.value()));
     return browser;

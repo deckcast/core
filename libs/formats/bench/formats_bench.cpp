@@ -4,6 +4,7 @@
 #include <deckcast/formats/akai_sample.hpp>
 #include <deckcast/formats/cdg.hpp>
 #include <deckcast/formats/cdi_image.hpp>
+#include <deckcast/formats/cmi_voice.hpp>
 #include <deckcast/formats/dsd.hpp>
 #include <deckcast/formats/emu_bank.hpp>
 #include <deckcast/formats/ensoniq_instrument.hpp>
@@ -388,6 +389,81 @@ void BM_AkaiS1000OpenDecode(benchmark::State& state) {
     state.SetItemsProcessed(state.iterations() * static_cast<dc::s64>(kLength));
 }
 BENCHMARK(BM_AkaiS1000OpenDecode);
+
+/// Gives a mono sine sound with a loop over its second half.
+/// @param frames The samples.
+/// @param rate The sample rate in Hz.
+dc::formats::EnsoniqSound sampler_sound(usize frames, dc::u32 rate) {
+    dc::formats::EnsoniqSound sound;
+    sound.audio.sample_rate = rate;
+    sound.audio.channels = 1;
+    sound.audio.samples.resize(frames);
+    for (usize i = 0; i < frames; ++i) {
+        sound.audio.samples[i] = 0.5F * static_cast<f32>(std::sin(static_cast<f64>(i) * 0.013));
+    }
+    sound.sample.name = "BENCH";
+    sound.sample.info.loop = true;
+    sound.sample.info.loop_start = frames / 2;
+    sound.sample.info.loop_end = frames - 1;
+    return sound;
+}
+
+/// Makes sampler files in a loop and counts the samples.
+/// @param frames The samples of one file.
+/// @param encode Gives the result of one encoder.
+template <class Encode>
+void run_sampler_encoder(benchmark::State& state, usize frames, const Encode& encode) {
+    for (auto _ : state) {
+        auto file = encode();
+        if (!file.ok()) {
+            state.SkipWithError(file.error().message.c_str());
+            break;
+        }
+        benchmark::DoNotOptimize(file.value().data());
+    }
+    state.SetItemsProcessed(state.iterations() * static_cast<s64>(frames));
+}
+
+/// Encodes a sound of 60000 samples as an Akai S900 (0), S1000 (1) or S3000 (2) sample file.
+void BM_AkaiSampleEncode(benchmark::State& state) {
+    using Family = dc::formats::AkaiSampleFamily;
+    const auto family = std::array{Family::s900, Family::s1000, Family::s3000}[static_cast<usize>(state.range(0))];
+    const auto sound = sampler_sound(60000, 40000);
+    run_sampler_encoder(state, 60000,
+                        [&] { return dc::formats::encode_akai_sample(sound.audio, sound.sample, family); });
+}
+BENCHMARK(BM_AkaiSampleEncode)->DenseRange(0, 2);
+
+/// Encodes an Ensoniq instrument with 8 sounds of 60000 samples.
+void BM_EnsoniqInstrumentEncode(benchmark::State& state) {
+    const std::vector<dc::formats::EnsoniqSound> sounds(8, sampler_sound(60000, 31250));
+    run_sampler_encoder(state, 8 * 60000, [&] { return dc::formats::encode_ensoniq_instrument("BENCH", sounds); });
+}
+BENCHMARK(BM_EnsoniqInstrumentEncode);
+
+/// Encodes a full Fairlight CMI voice (16384 samples).
+void BM_CmiVoiceEncode(benchmark::State& state) {
+    const auto sound = sampler_sound(dc::formats::kCmiVoiceSamples, dc::formats::kCmiSampleRate);
+    run_sampler_encoder(state, dc::formats::kCmiVoiceSamples,
+                        [&] { return dc::formats::encode_cmi_voice(sound.audio, sound.sample.info); });
+}
+BENCHMARK(BM_CmiVoiceEncode);
+
+/// Opens a Fairlight CMI voice and decodes it.
+void BM_CmiVoiceOpenDecode(benchmark::State& state) {
+    const auto sound = sampler_sound(dc::formats::kCmiVoiceSamples, dc::formats::kCmiSampleRate);
+    const auto file = dc::formats::encode_cmi_voice(sound.audio, sound.sample.info).value();
+    for (auto _ : state) {
+        auto voice = dc::formats::open_cmi_voice(file);
+        if (!voice.ok()) {
+            state.SkipWithError(voice.error().message.c_str());
+            break;
+        }
+        benchmark::DoNotOptimize(voice.value().decode(0).value().samples.data());
+    }
+    state.SetItemsProcessed(state.iterations() * static_cast<s64>(dc::formats::kCmiVoiceSamples));
+}
+BENCHMARK(BM_CmiVoiceOpenDecode);
 
 /// Checks the parity of the packs of one minute of CD+G (18000 packs), as a rip and a reader of .cdg files do.
 void BM_CdgParityMinute(benchmark::State& state) {

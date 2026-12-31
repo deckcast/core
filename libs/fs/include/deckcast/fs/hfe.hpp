@@ -8,7 +8,8 @@
 /// HFEv2, "HXCHFEV3" for HFEv3), a table of track offsets and lengths, and the track data. The data of a track is in
 /// blocks of 512 bytes: 256 bytes of side 0, then 256 bytes of side 1. The bits go to the floppy controller with the
 /// least significant bit first. The reader decodes the sectors of ISO/IBM MFM tracks (PC, Atari ST, E-mu E4, Ensoniq
-/// and Akai floppies): the address marks, the sector headers, the data and their CRCs. Tracks of the Amiga MFM
+/// and Akai floppies) and FM tracks (the 8-inch floppies of the Fairlight CMI): the address marks, the sector headers,
+/// the data and their CRCs. Tracks of the Amiga MFM
 /// encoding give Amiga sectors (see amiga_track.hpp), numbered from 0. It gives the sectors as a flat
 /// image of the disk, track by track and side by side, which the other readers of dc_fs open.
 
@@ -79,8 +80,12 @@ struct HfeDisk {
 /// Decodes the MFM sectors of one track side (the bit cells, least significant bit first in each byte).
 [[nodiscard]] std::vector<HfeSector> decode_mfm_track(std::span<const u8> cells);
 
+/// Decodes the FM sectors of one track side. The cells have the rate of the bit cells or two times that rate (then
+/// every second cell is empty), as the HFE files of 8-inch disks have.
+[[nodiscard]] std::vector<HfeSector> decode_fm_track(std::span<const u8> cells);
+
 /// Decodes all tracks of an HFE file in memory into a flat image. It fails with unsupported for a track encoding
-/// other than ISO/IBM MFM, and with parse for a damaged file.
+/// that is not ISO/IBM MFM, ISO/IBM FM, Amiga MFM or unknown, and with parse for a damaged file.
 [[nodiscard]] Result<HfeDisk> decode_hfe(std::span<const u8> file);
 
 /// Reads an HFE file and gives its flat image as a source of 512-byte blocks (or of its sector size).

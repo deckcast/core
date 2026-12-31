@@ -12,12 +12,18 @@
 #include <cstring>
 #include <fstream>
 #include <iterator>
+#include <optional>
+#include <string>
+#include <utility>
 
 namespace dc::fs {
 
 using detail::be16;
 using detail::be24;
 using detail::be32;
+using detail::put_be;
+using detail::put_be16;
+using detail::put_be32;
 using detail::same_name_ascii;
 
 namespace {
@@ -344,6 +350,173 @@ Result<std::unique_ptr<BlockSource>> open_gkh_source(const std::filesystem::path
     }
     bytes.erase(bytes.begin(), bytes.begin() + static_cast<std::ptrdiff_t>(offset.value()));
     return std::unique_ptr<BlockSource>(std::make_unique<MemorySource>(std::move(bytes), kBlock));
+}
+
+namespace {
+
+/// The geometry of a new disk: 80 cylinders and 2 heads, with 10 or 20 sectors in each track.
+constexpr u32 kCylinders = 80;
+constexpr u32 kHeads = 2;
+constexpr u32 kDoubleDensitySectors = 10;
+constexpr u32 kHighDensitySectors = 20;
+/// The 2 bytes that a formatted block repeats.
+constexpr std::array<u8, 2> kFormatFill{0x6D, 0xB6};
+/// The place of the label in the ID block, and its characters after the mark FFh.
+constexpr usize kLabelAt = 30;
+constexpr usize kLabelChars = 7;
+/// The place of the marks "ID" and "OS" in their blocks. The marks "DR" and "FB" are the last bytes of a directory and
+/// of a file allocation block.
+constexpr usize kIdMarkAt = 38;
+constexpr usize kOsMarkAt = 28;
+constexpr usize kEndMarkAt = kBlock - 2;
+/// The file allocation value of the last block of a file and of a block of the system.
+constexpr u32 kFatEnd = 1;
+constexpr usize kNameChars = 12;
+
+/// Gives a name with capitals, filled with spaces to a length. It gives nothing for a name that is empty or too long,
+/// or that has a character that is not printable.
+std::optional<std::string> fixed_name(std::string_view name, usize length) {
+    std::string out(length, ' ');
+    if (name.empty() || name.size() > length) {
+        return std::nullopt;
+    }
+    for (usize i = 0; i < name.size(); ++i) {
+        const char c = name[i];
+        if (c < 0x20 || c == 0x7F || c == '/') {
+            return std::nullopt;
+        }
+        out[i] = c >= 'a' && c <= 'z' ? static_cast<char>(c - 'a' + 'A') : c;
+    }
+    return out;
+}
+
+/// Writes a mark of two letters.
+void put_mark(u8* p, std::string_view mark) {
+    std::copy(mark.begin(), mark.end(), p);
+}
+
+/// An Ensoniq image in the making.
+class EnsoniqImage {
+public:
+    /// Makes an empty disk. label has 7 characters, or none.
+    EnsoniqImage(bool high_density, std::string_view label)
+        : sectors_(high_density ? kHighDensitySectors : kDoubleDensitySectors),
+          blocks_(kCylinders * kHeads * sectors_),
+          first_data_(kFirstFatBlock + (blocks_ + kFatEntries - 1) / kFatEntries),
+          next_(first_data_),
+          image_(usize{blocks_} * kBlock) {
+        for (usize i = 0; i < image_.size(); ++i) {
+            image_[i] = kFormatFill[i % 2];
+        }
+        std::fill(block(kIdBlock), block(first_data_), u8{0});
+        put_id(label);
+        put_mark(block(kOsBlock) + kOsMarkAt, "OS");
+        put_mark(block(kMainDirectory + kDirectoryBlocks - 1) + kEndMarkAt, "DR");
+        for (u32 b = kFirstFatBlock; b < first_data_; ++b) {
+            put_mark(block(b) + kEndMarkAt, "FB");
+        }
+        for (u32 b = 0; b < first_data_; ++b) {
+            set_fat(b, kFatEnd);
+        }
+    }
+
+    /// Adds a file after the files before it, in directory entry index.
+    Result<void> add(usize index, const EnsoniqNewFile& file) {
+        const auto name = fixed_name(file.name, kNameChars);
+        if (!name || file.data.empty() || file.type == 0) {
+            return fail(ErrorCode::invalid_argument,
+                        "The file \"" + file.name + "\" has no data, or its name is not valid on an Ensoniq disk");
+        }
+        const usize count = (file.data.size() + kBlock - 1) / kBlock;
+        if (count > blocks_ - next_) {
+            return fail(ErrorCode::invalid_argument, "The files do not fit on the disk");
+        }
+        u8* const directory = block(kMainDirectory);
+        for (usize i = 0; i < index; ++i) {
+            const u8* other = directory + i * kEntryBytes;
+            if (other[1] == file.type && std::equal(name->begin(), name->end(), other + 2)) {
+                return fail(ErrorCode::invalid_argument,
+                            "Two files have the name \"" + file.name + "\" on the Ensoniq disk");
+            }
+        }
+        u8* entry = directory + index * kEntryBytes;
+        entry[1] = file.type;
+        std::copy(name->begin(), name->end(), entry + 2);
+        put_be16(entry + 14, static_cast<u32>(count));
+        put_be16(entry + 16, static_cast<u32>(count));
+        put_be32(entry + 18, next_);
+        std::fill_n(block(next_), count * kBlock, u8{0});
+        std::copy(file.data.begin(), file.data.end(), block(next_));
+        for (usize i = 1; i < count; ++i) {
+            set_fat(next_, next_ + 1);
+            ++next_;
+        }
+        set_fat(next_++, kFatEnd);
+        return {};
+    }
+
+    /// Writes the count of the free blocks and gives the image.
+    [[nodiscard]] std::vector<u8> take() {
+        put_be32(block(kOsBlock), blocks_ - next_);
+        return std::move(image_);
+    }
+
+private:
+    /// Gives the start of a block.
+    [[nodiscard]] u8* block(u32 number) noexcept { return image_.data() + usize{number} * kBlock; }
+
+    /// Writes the file allocation value of a block.
+    void set_fat(u32 number, u32 value) noexcept {
+        put_be(block(kFirstFatBlock + number / kFatEntries) + usize{number % kFatEntries} * 3, value, 3);
+    }
+
+    /// Writes the ID block: the device type of a removable disk, the geometry and the label.
+    void put_id(std::string_view label) noexcept {
+        u8* id = block(kIdBlock);
+        put_be32(id, 0x00800100);
+        put_be16(id + 4, sectors_);
+        put_be16(id + 6, kHeads);
+        put_be16(id + 8, kCylinders);
+        put_be32(id + 10, kBlock);
+        put_be32(id + 14, blocks_);
+        put_be16(id + 18, 0x1E02);
+        if (!label.empty()) {
+            id[kLabelAt] = 0xFF;
+            std::copy(label.begin(), label.end(), id + kLabelAt + 1);
+        }
+        put_mark(id + kIdMarkAt, "ID");
+    }
+
+    u32 sectors_;
+    u32 blocks_;
+    u32 first_data_;
+    u32 next_;  // The first free block.
+    std::vector<u8> image_;
+};
+
+}  // namespace
+
+/// Makes an empty disk and adds the files from directory entry 1.
+Result<std::vector<u8>> make_ensoniq_image(std::span<const EnsoniqNewFile> files, std::string_view label,
+                                           bool high_density) {
+    if (files.size() > kEntries - 1) {
+        return fail(ErrorCode::invalid_argument, "The main directory of an Ensoniq disk has at most 38 files");
+    }
+    std::string text;
+    if (!label.empty()) {
+        const auto name = fixed_name(label, kLabelChars);
+        if (!name) {
+            return fail(ErrorCode::invalid_argument, "The label of an Ensoniq disk has at most 7 characters");
+        }
+        text = *name;
+    }
+    EnsoniqImage image(high_density, text);
+    for (usize i = 0; i < files.size(); ++i) {
+        if (auto added = image.add(i + 1, files[i]); !added.ok()) {
+            return added.error();
+        }
+    }
+    return image.take();
 }
 
 }  // namespace dc::fs

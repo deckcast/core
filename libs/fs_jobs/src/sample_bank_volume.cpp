@@ -3,11 +3,13 @@
 
 #include <deckcast/fs_jobs/sample_bank_volume.hpp>
 
+#include <deckcast/base/byte_order.hpp>
 #include <deckcast/base/path.hpp>
 #include <deckcast/formats/wav.hpp>
 #include <deckcast/fs_jobs/image_browse.hpp>
 
 #include <algorithm>
+#include <array>
 #include <cstdio>
 #include <cstring>
 
@@ -16,8 +18,14 @@ namespace {
 
 /// The bytes of the RIFF, fmt and data headers of a 16-bit PCM WAV file.
 constexpr u64 kWavHeader = 44;
-/// The bytes that add_wav_loop adds: the "smpl" chunk with one loop.
-constexpr u64 kLoopChunk = 8 + 36 + 24;
+/// The bytes of a "smpl" chunk without a loop (with its header), and of one loop.
+constexpr usize kSamplerChunk = 8 + 36;
+constexpr usize kSamplerLoop = 24;
+
+/// Gives the bytes of the "smpl" chunk of a sample, or 0 when the sample needs none.
+usize sampler_chunk_bytes(const formats::SampleInfo& info) noexcept {
+    return needs_sampler_chunk(info) ? kSamplerChunk + (info.loop ? kSamplerLoop : 0) : 0;
+}
 
 }  // namespace
 
@@ -28,7 +36,12 @@ std::string sample_file_name(u32 number, const std::string& name) {
     return prefix + safe_file_name(name.empty() ? "Sample" : name) + ".wav";
 }
 
-/// Encodes 16-bit PCM and adds the loop.
+/// Compares the root key with middle C, the key of a WAV file without the chunk.
+bool needs_sampler_chunk(const formats::SampleInfo& info) noexcept {
+    return info.loop || info.root_key != 60;
+}
+
+/// Encodes 16-bit PCM and adds the loop and the root key.
 Result<std::vector<u8>> sample_wav_bytes(const formats::PcmAudio& audio, const formats::SampleInfo& info) {
     auto wav = formats::encode_wav(audio, formats::SampleFormat::int16);
     if (!wav.ok()) {
@@ -36,8 +49,8 @@ Result<std::vector<u8>> sample_wav_bytes(const formats::PcmAudio& audio, const f
     }
     const auto* p = reinterpret_cast<const u8*>(wav.value().data());
     std::vector<u8> out(p, p + wav.value().size());
-    if (info.loop) {
-        add_wav_loop(out, info.sample_rate, static_cast<u32>(info.loop_start), static_cast<u32>(info.loop_end));
+    if (needs_sampler_chunk(info)) {
+        add_wav_sampler_chunk(out, info);
     }
     return out;
 }
@@ -49,7 +62,7 @@ BankWavFiles::BankWavFiles(std::unique_ptr<formats::SampleBank> bank, u64 first_
         const auto& s = samples[i];
         fs::Entry e;
         e.name = sample_file_name(s.number, s.name);
-        e.size = kWavHeader + s.info.frames * s.info.channels * 2 + (s.info.loop ? kLoopChunk : 0);
+        e.size = kWavHeader + s.info.frames * s.info.channels * 2 + sampler_chunk_bytes(s.info);
         e.id = first_id + i;
         files_.push_back(std::move(e));
     }
@@ -189,43 +202,85 @@ Result<usize> SampleFoldersVolume::read(const fs::Entry& file, u64 offset, std::
     return banks_[bank].read(static_cast<usize>(sample - 1), offset, out);
 }
 
-/// Appends the 36 bytes of the smpl header and one loop of 24 bytes (Microsoft RIFF "smpl" chunk).
-void add_wav_loop(std::vector<u8>& wav, u32 sample_rate, u32 loop_start, u32 loop_end) {
-    if (wav.size() < 12 || sample_rate == 0) {
+/// Appends the 36 bytes of the smpl header and, with a loop, one loop of 24 bytes (Microsoft RIFF "smpl" chunk).
+void add_wav_sampler_chunk(std::vector<u8>& wav, const formats::SampleInfo& info) {
+    if (wav.size() < 12 || info.sample_rate == 0) {
         return;
     }
-    // Make the chunk in a fixed array, then append it in one step.
-    std::array<u8, 8 + 36 + 24> chunk{'s', 'm', 'p', 'l'};
+    // Make the chunk in a fixed array, then append the part that is used in one step.
+    std::array<u8, kSamplerChunk + kSamplerLoop> chunk{'s', 'm', 'p', 'l'};
+    const usize bytes = kSamplerChunk + (info.loop ? kSamplerLoop : 0);
     const std::array<u32, 16> fields{
-        36 + 24,                                        // chunk size
-        0,                                              // manufacturer
-        0,                                              // product
-        static_cast<u32>(1000000000ULL / sample_rate),  // sample period in nanoseconds
-        60,                                             // MIDI unity note
-        0,                                              // pitch fraction
-        0,                                              // SMPTE format
-        0,                                              // SMPTE offset
-        1,                                              // loops
-        0,                                              // sampler data
-        0,                                              // cue point ID
-        0,                                              // type: forward
-        loop_start,
-        loop_end,
+        static_cast<u32>(bytes - 8),                         // chunk size
+        0,                                                   // manufacturer
+        0,                                                   // product
+        static_cast<u32>(1000000000ULL / info.sample_rate),  // sample period in nanoseconds
+        info.root_key,                                       // MIDI unity note
+        0,                                                   // pitch fraction
+        0,                                                   // SMPTE format
+        0,                                                   // SMPTE offset
+        info.loop ? 1U : 0U,                                 // loops
+        0,                                                   // sampler data
+        0,                                                   // cue point ID
+        0,                                                   // type: forward
+        static_cast<u32>(info.loop_start),
+        static_cast<u32>(info.loop_end),
         0,  // fraction
         0,  // play count: forever
     };
     for (usize f = 0; f < fields.size(); ++f) {
-        for (usize i = 0; i < 4; ++i) {
-            chunk[4 + 4 * f + i] = static_cast<u8>(fields[f] >> (8 * i));
-        }
+        endian::put_le32(&chunk[4 + 4 * f], fields[f]);
     }
     const usize at = wav.size();
-    wav.resize(at + chunk.size());
-    std::memcpy(wav.data() + at, chunk.data(), chunk.size());
-    const auto riff = static_cast<u32>(wav.size() - 8);
-    for (int i = 0; i < 4; ++i) {
-        wav[4 + static_cast<usize>(i)] = static_cast<u8>(riff >> (8 * i));
+    wav.resize(at + bytes);
+    std::memcpy(wav.data() + at, chunk.data(), bytes);
+    endian::put_le32(&wav[4], static_cast<u32>(wav.size() - 8));
+}
+
+/// Walks the RIFF chunks. A chunk with an odd size has one byte of padding.
+bool read_wav_sampler_chunk(std::span<const u8> wav, formats::SampleInfo& info) noexcept {
+    const auto is = [&](usize at, std::string_view id) {
+        /// Tells if a chunk ID is at a place of the file.
+        return std::equal(id.begin(), id.end(), wav.begin() + static_cast<std::ptrdiff_t>(at));
+    };
+    if (wav.size() < 12 || !is(0, "RIFF") || !is(8, "WAVE")) {
+        return false;
     }
+    usize at = 12;
+    while (wav.size() - at >= 8) {
+        const usize size = endian::le32(&wav[at + 4]);
+        if (size > wav.size() - at - 8) {
+            return false;
+        }
+        if (is(at, "smpl") && size >= kSamplerChunk - 8) {
+            const u8* chunk = &wav[at + 8];
+            info.root_key = static_cast<u8>(std::min(endian::le32(chunk + 12), 127U));
+            const bool has_loop = endian::le32(chunk + 28) != 0 && size >= kSamplerChunk - 8 + kSamplerLoop;
+            const u8* loop = chunk + kSamplerChunk - 8;
+            if (has_loop && endian::le32(loop + 4) == 0 && endian::le32(loop + 12) > endian::le32(loop + 8)) {
+                info.loop = true;
+                info.loop_start = endian::le32(loop + 8);
+                info.loop_end = endian::le32(loop + 12);
+            }
+            return true;
+        }
+        const usize next = 8 + size + size % 2;
+        if (next > wav.size() - at) {
+            return false;
+        }
+        at += next;
+    }
+    return false;
+}
+
+/// Makes the facts of a sample with the loop and the root key 60.
+void add_wav_loop(std::vector<u8>& wav, u32 sample_rate, u32 loop_start, u32 loop_end) {
+    formats::SampleInfo info;
+    info.sample_rate = sample_rate;
+    info.loop = true;
+    info.loop_start = loop_start;
+    info.loop_end = loop_end;
+    add_wav_sampler_chunk(wav, info);
 }
 
 }  // namespace dc::fs_jobs

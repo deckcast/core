@@ -8,6 +8,8 @@
 #include <gtest/gtest.h>
 
 #include <array>
+#include <span>
+#include <string>
 #include <vector>
 
 namespace dc::fs {
@@ -98,6 +100,80 @@ TEST(Akai, ReadsAnS3000Disk) {
     EXPECT_EQ(v.file_type(files.value()[1]).value(), 0xF0);
     EXPECT_EQ(read_all(v, files.value()[0]), a);
     EXPECT_EQ(read_all(v, files.value()[1]), b);
+}
+
+/// An S1000 disk of double density has 4 system blocks, so a file can start at block 4.
+TEST(Akai, ReadsADoubleDensityS1000Disk) {
+    const auto a = pattern(1500, 6);
+    const auto image = test::make_akai_disk(true, {{"KICK", 's', a}});
+    EXPECT_EQ(image[0x600 + 2 * 4] | (image[0x601 + 2 * 4] << 8), 0xC000);
+    MemorySource src(image, 1024);
+    ASSERT_TRUE(has_akai(src));
+    auto volume = open_akai(src);
+    ASSERT_TRUE(volume.ok());
+    auto& v = volume.value();
+    EXPECT_EQ(v.info().family, AkaiFamily::s1000);
+    EXPECT_EQ(read_all(v, v.find("/KICK").value()), a);
+}
+
+/// Each kind of new disk opens with its family, its names and the bytes of its files.
+TEST(Akai, MakesDisksThatTheReaderOpens) {
+    struct Kind {
+        AkaiFamily family;
+        bool high;
+        u8 type;
+        usize label_at;
+    };
+    for (const auto& k : {Kind{AkaiFamily::s900, false, kAkaiS900Sample, 0}, Kind{AkaiFamily::s900, true, 'S', 0},
+                          Kind{AkaiFamily::s1000, false, kAkaiS1000Sample, 0x600 + 1600},
+                          Kind{AkaiFamily::s1000, true, kAkaiS1000Sample, 0x600 + 3200},
+                          Kind{AkaiFamily::s3000, false, kAkaiS3000Sample, 0x600 + 1600},
+                          Kind{AkaiFamily::s3000, true, kAkaiS3000Sample, 0x600 + 3200}}) {
+        const std::vector<AkaiNewFile> files{{"kick_1", k.type, pattern(3000, 1)},
+                                             {"SNARE 2 VERY LONG", k.type, pattern(1024, 2)},
+                                             {"HAT", k.type, pattern(1, 3)}};
+        auto image = make_akai_image(k.family, k.high, files, "MY DISK");
+        ASSERT_TRUE(image.ok()) << image.error().message;
+        EXPECT_EQ(image.value().size(), (k.high ? 1600U : 800U) * 1024U);
+        if (k.label_at != 0) {
+            EXPECT_EQ(akai_name(std::span(image.value()).subspan(k.label_at, 12)), "MY DISK");
+        }
+        MemorySource src(image.value(), 1024);
+        ASSERT_TRUE(has_akai(src));
+        auto volume = open_akai(src);
+        ASSERT_TRUE(volume.ok()) << volume.error().message;
+        auto& v = volume.value();
+        EXPECT_EQ(v.info().family, k.family);
+        const auto list = v.list(v.root()).value();
+        ASSERT_EQ(list.size(), 3U);
+        EXPECT_EQ(list[0].name, "KICK-1");
+        EXPECT_EQ(list[1].name, k.family == AkaiFamily::s900 ? "SNARE 2 VE" : "SNARE 2 VERY");
+        for (usize i = 0; i < files.size(); ++i) {
+            EXPECT_EQ(v.file_type(list[i]).value(), k.type);
+            EXPECT_EQ(read_all(v, list[i]), files[i].data);
+        }
+    }
+}
+
+/// Files that do not fit, equal names and a wrong type are refused. A disk that is exactly
+/// full is good.
+TEST(Akai, RefusesFilesThatCannotBeOnADisk) {
+    using Files = std::vector<AkaiNewFile>;
+    const auto data = pattern(10, 1);
+    EXPECT_TRUE(make_akai_image(AkaiFamily::s1000, false, Files{{"A", 's', pattern(796 * 1024, 1)}}).ok());
+    EXPECT_FALSE(make_akai_image(AkaiFamily::s1000, false, Files{{"A", 's', pattern(796 * 1024 + 1, 1)}}).ok());
+    EXPECT_FALSE(make_akai_image(AkaiFamily::s1000, true, Files{{"A", 's', data}, {"a", 's', data}}).ok());
+    EXPECT_FALSE(make_akai_image(AkaiFamily::s900, true, Files{{"A", 's', data}}).ok());
+    EXPECT_FALSE(make_akai_image(AkaiFamily::s900, true, Files{{"A", 'S', {}}}).ok());
+    Files many;
+    for (int i = 0; i < 65; ++i) {
+        many.push_back({"F" + std::to_string(i), 's', data});
+    }
+    EXPECT_FALSE(make_akai_image(AkaiFamily::s1000, true, many).ok());
+    for (auto& f : many) {
+        f.type = kAkaiS3000Sample;
+    }
+    EXPECT_TRUE(make_akai_image(AkaiFamily::s3000, true, many).ok());
 }
 
 /// The Akai code maps digits, the space, letters and the signs; other codes give "_".
