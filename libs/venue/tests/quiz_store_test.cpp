@@ -145,12 +145,14 @@ TEST_P(QuizDb, AsksOneQuestionAtATime) {
     ASSERT_TRUE(host_->skip(night_, b).ok());
     EXPECT_EQ(plan().next_in(round_)->text, "C");
     EXPECT_EQ(host_->ask(night_, b + 100, at(3)).error().code, ErrorCode::not_found);
+    // Each thread uses only its own store, so the ID is read before.
+    const QuizQuestionId c = id(2);
     for (int turn = 0; turn < 5; ++turn) {
-        EXPECT_EQ(dc::db::test::count_winners(*host_, *phones_,
-                                              [&](QuizStore& s) { return s.ask(night_, id(2), at(4)).ok(); }),
-                  1);
-        ASSERT_TRUE(host_->skip(night_, id(2)).ok());
-        ASSERT_TRUE(host_->ask_again(night_, id(2)).ok());
+        EXPECT_EQ(
+            dc::db::test::count_winners(*host_, *phones_, [&](QuizStore& s) { return s.ask(night_, c, at(4)).ok(); }),
+            1);
+        ASSERT_TRUE(host_->skip(night_, c).ok());
+        ASSERT_TRUE(host_->ask_again(night_, c).ok());
     }
 }
 
