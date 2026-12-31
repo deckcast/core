@@ -2,6 +2,7 @@
 // Copyright (C) 2026 The DeckCast authors
 #include <deckcast/cd/drive.hpp>
 
+#include <deckcast/base/byte_order.hpp>
 #include <deckcast/base/types.hpp>
 
 #include <cstdio>
@@ -40,6 +41,7 @@ const char* command_name(u8 opcode) noexcept {
         case 0x00: return "TEST UNIT READY";
         case 0x12: return "INQUIRY";
         case 0x1B: return "START STOP UNIT";
+        case 0x25: return "READ CAPACITY";
         case 0x43: return "READ TOC";
         case 0xBB: return "SET CD SPEED";
         case 0xBE: return "READ CD";
@@ -208,6 +210,20 @@ Result<void> Drive::read_data(s32 lba, u16 count, std::span<u8> buffer) {
         return status.error();
     }
     return {};
+}
+
+/// Reads the last LBA with READ CAPACITY and adds one.
+Result<s32> Drive::read_capacity() {
+    std::vector<u8> data(8);
+    auto status = run(read_capacity_cdb(), data, DataDirection::from_device);
+    if (!status.ok()) {
+        return status.error();
+    }
+    const u32 last = endian::be32(data.data());
+    if (last >= 0x7FFFFFFFU) {
+        return fail(ErrorCode::parse, "The drive gave a capacity that is too large");
+    }
+    return static_cast<s32>(last + 1);
 }
 
 /// Reads the disc information.
