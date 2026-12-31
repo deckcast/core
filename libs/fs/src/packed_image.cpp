@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 The DeckCast authors
 
+#include "chd.hpp"
 #include "codecs.hpp"
 #include "le_bytes.hpp"
 #include "packed_internal.hpp"
@@ -27,33 +28,8 @@ namespace detail {
 
 namespace {
 
-/// How a block of a block table is stored.
-enum class BlockKind : u8 {
-    zero,     ///< No data: zeros.
-    plain,    ///< The bytes as they are.
-    deflate,  ///< A raw deflate stream.
-    zlib,     ///< A zlib stream, or a raw deflate stream (the reader looks at the header).
-    lz4,      ///< An LZ4 block.
-    lzo,      ///< An LZO1X stream.
-    bzip2,    ///< A bzip2 stream.
-};
-
-/// One block of a block table: where its stored bytes are in the data, and how they are stored.
-struct TableBlock {
-    u64 offset{0};                    ///< The offset in the data (the files, one after the other).
-    u32 stored{0};                    ///< The stored bytes.
-    BlockKind kind{BlockKind::zero};  ///< The storage.
-};
-
-/// A part of the data in one file: the data of a block table can be in more than one file (ISZ segments).
-struct DataPart {
-    u64 start{0};   ///< The offset in the data.
-    u64 length{0};  ///< The bytes.
-    usize file{0};  ///< The file.
-    u64 offset{0};  ///< The offset in the file.
-};
-
-/// A compressed image of blocks of one size, each stored alone (CSO, ZSO, DAX, JSO and ISZ). The last block that
+/// A compressed image of blocks of one size, each stored alone (CSO, ZSO, DAX, JSO, ISZ and the
+/// formats of game discs). The last block that
 /// was expanded stays in memory.
 class TableSource final : public PackedByteSource {
 public:
@@ -164,7 +140,19 @@ private:
     u64 cached_{~u64{0}};
 };
 
-/// Gives a table source of one file.
+}  // namespace
+
+/// The blocks of a table are in a TableSource.
+std::unique_ptr<PackedByteSource> make_table_source(std::vector<std::unique_ptr<RandomFile>> files,
+                                                    std::vector<DataPart> parts, std::vector<TableBlock> blocks,
+                                                    u32 block_bytes, u64 size, PackedFormat format) {
+    PackedInfo info;
+    info.format = format;
+    return std::make_unique<TableSource>(std::move(files), std::move(parts), std::move(blocks), block_bytes, size,
+                                         std::move(info));
+}
+
+/// The whole file is one part.
 Result<std::unique_ptr<PackedByteSource>> table_of_one_file(std::unique_ptr<RandomFile> file,
                                                             std::vector<TableBlock> blocks, u32 block_bytes, u64 size,
                                                             PackedFormat format) {
@@ -177,11 +165,10 @@ Result<std::unique_ptr<PackedByteSource>> table_of_one_file(std::unique_ptr<Rand
     std::vector<std::unique_ptr<RandomFile>> files;
     files.push_back(std::move(file));
     std::vector<DataPart> parts{{0, file_size, 0, 0}};
-    PackedInfo info;
-    info.format = format;
-    return std::unique_ptr<PackedByteSource>(std::make_unique<TableSource>(
-        std::move(files), std::move(parts), std::move(blocks), block_bytes, size, std::move(info)));
+    return make_table_source(std::move(files), std::move(parts), std::move(blocks), block_bytes, size, format);
 }
+
+namespace {
 
 /// Reads the index of 32-bit entries after a header of CSO, ZSO and JSO: blocks + 1 entries.
 Result<std::vector<u32>> read_index(RandomFile& file, u64 at, u64 blocks) {
@@ -453,10 +440,8 @@ Result<std::unique_ptr<PackedByteSource>> open_isz(std::unique_ptr<RandomFile> f
             start += length;
         }
     }
-    PackedInfo info;
-    info.format = PackedFormat::isz;
-    return std::unique_ptr<PackedByteSource>(std::make_unique<TableSource>(
-        std::move(files), std::move(parts), std::move(blocks), block_bytes, size, std::move(info)));
+    return make_table_source(std::move(files), std::move(parts), std::move(blocks), block_bytes, size,
+                             PackedFormat::isz);
 }
 
 /// Gives the index shift that keeps the offsets of a table file below 2^31.
@@ -617,6 +602,13 @@ const char* to_string(PackedFormat format) noexcept {
         case PackedFormat::gzip: return "gzip";
         case PackedFormat::bzip2: return "bzip2";
         case PackedFormat::zip: return "ZIP";
+        case PackedFormat::gcz: return "GCZ";
+        case PackedFormat::wbfs: return "WBFS";
+        case PackedFormat::nintendo_ciso: return "Nintendo CISO";
+        case PackedFormat::wux: return "WUX";
+        case PackedFormat::wia: return "WIA";
+        case PackedFormat::rvz: return "RVZ";
+        case PackedFormat::chd: return "CHD";
         case PackedFormat::unknown: break;
     }
     return "Unknown";
@@ -629,6 +621,12 @@ PackedFormat detect_packed_format(const std::filesystem::path& file) {
     in.read(reinterpret_cast<char*>(m.data()), 4);
     if (!in) {
         return PackedFormat::unknown;
+    }
+    if (const auto game = detect_game_container(file); game != PackedFormat::unknown) {
+        return game;
+    }
+    if (is_chd(file)) {
+        return PackedFormat::chd;
     }
     if (std::memcmp(m.data(), "CISO", 4) == 0) {
         return PackedFormat::cso;
@@ -676,6 +674,13 @@ Result<std::unique_ptr<BlockSource>> open_packed_source(const std::filesystem::p
         case PackedFormat::gzip: source = open_gzip(std::move(f)); break;
         case PackedFormat::bzip2: source = open_bzip2(std::move(f)); break;
         case PackedFormat::zip: source = open_zip(std::move(f)); break;
+        case PackedFormat::gcz:
+        case PackedFormat::wbfs:
+        case PackedFormat::nintendo_ciso:
+        case PackedFormat::wux:
+        case PackedFormat::wia:
+        case PackedFormat::rvz: source = open_game_container(std::move(f), format); break;
+        case PackedFormat::chd: source = open_chd(std::move(f)); break;
         case PackedFormat::unknown: break;
     }
     if (!source.ok()) {

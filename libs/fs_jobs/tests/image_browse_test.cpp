@@ -49,7 +49,9 @@
 #include "arj_writer.hpp"
 #include "chm_writer.hpp"
 #include "emu_e4_image.hpp"
+#include "encrypted_disc_images.hpp"
 #include "exfat_image.hpp"
+#include "game_disc_images.hpp"
 #include "hfe_writer.hpp"
 #include "hfs_image.hpp"
 #include "hfsplus_image.hpp"
@@ -1887,6 +1889,198 @@ TEST(ImageBrowser, OpensAnSp12DiskAsWavFiles) {
     EXPECT_EQ(audio.value().sample_rate, formats::kSp12SampleRate);
     ASSERT_EQ(audio.value().frames(), 200U);
     EXPECT_EQ(formats::float_to_int(audio.value().samples[0], 12), 0xABC - 2048);
+}
+
+/// Gives an ISO 9660 volume of one file, that starts at a sector of the disc.
+std::vector<u8> small_iso(const std::string& path, const std::vector<u8>& data, u64 start, bool xa = false) {
+    fs::IsoBuilder builder;
+    EXPECT_TRUE(builder.add_file(path, data.size(), {}, fs::bytes_reader(data)).ok());
+    fs::IsoBuildOptions options;
+    options.session_start = start;
+    options.xa = xa;
+    fs::MemorySink sink(fs::kUserSectorBytes);
+    EXPECT_TRUE(builder.build(sink, options).ok());
+    return sink.bytes();
+}
+
+/// The discs with their own file systems open from an ISO file, with the name of the console.
+TEST(ImageBrowser, OpensGameDiscsWithTheirOwnFileSystems) {
+    TestDir dir;
+    const auto data = pattern(9000, 5);
+    struct Case {
+        const char* name;
+        std::vector<u8> image;
+        BrowseFileSystem file_system;
+        fs::ConsoleSystem system;
+        const char* path;
+    };
+    const std::vector<Case> cases{
+        {"3do.iso", fs::test::make_opera_disc({{"Art/x.cel", data}}), BrowseFileSystem::opera,
+         fs::ConsoleSystem::three_do, "/Art/x.cel"},
+        {"x360.iso", fs::test::make_xdvdfs_disc({{"default.xex", data}}, 0x02080000), BrowseFileSystem::xdvdfs,
+         fs::ConsoleSystem::xbox360, "/default.xex"},
+        {"cube.gcm", fs::test::make_nintendo_disc({{"a/b.bin", data}}), BrowseFileSystem::nintendo,
+         fs::ConsoleSystem::gamecube, "/files/a/b.bin"},
+    };
+    for (const auto& c : cases) {
+        test::write_file(dir.path() / c.name, c.image);
+        auto browser = open_image_browser(dir.path() / c.name);
+        ASSERT_TRUE(browser.ok()) << c.name << ": " << browser.error().message;
+        EXPECT_EQ(browser.value()->info().file_system, c.file_system);
+        EXPECT_EQ(browser.value()->info().console.system, c.system);
+        const auto report = browser.value()->extract(c.path, dir.path() / "out");
+        ASSERT_TRUE(report.ok());
+        EXPECT_EQ(read_file(dir.path() / "out" / std::filesystem::path(c.path).filename()), data);
+    }
+}
+
+/// Without a key, an encrypted disc opens and asks for keys. With the key, its files extract.
+TEST(ImageBrowser, OpensEncryptedGameDiscsWithTheKeysOfTheUser) {
+    if (!fs::disc_decryption_available()) {
+        GTEST_SKIP() << "This build has no OpenSSL";
+    }
+    TestDir dir;
+    const auto key = fs::test::test_key(0x31);
+    const auto data = pattern(70000, 5);
+    std::vector<u8> program;
+    test::write_file(dir.path() / "wii.iso", fs::test::make_wii_disc({{"a/b.bin", data}}, key, key));
+    test::write_file(dir.path() / "ps3.iso", fs::test::make_ps3_disc(&key, program));
+
+    auto locked = open_image_browser(dir.path() / "wii.iso");
+    ASSERT_TRUE(locked.ok()) << locked.error().message;
+    EXPECT_TRUE(locked.value()->info().needs_keys);
+    EXPECT_EQ(locked.value()->info().file_system, BrowseFileSystem::wii);
+    EXPECT_EQ(locked.value()->info().console.system, fs::ConsoleSystem::wii);
+    EXPECT_TRUE(locked.value()->list("/").value().empty());
+    locked = open_image_browser(dir.path() / "ps3.iso");
+    ASSERT_TRUE(locked.ok()) << locked.error().message;
+    EXPECT_TRUE(locked.value()->info().needs_keys);
+    EXPECT_EQ(locked.value()->info().console.system, fs::ConsoleSystem::playstation3);
+    EXPECT_EQ(locked.value()->info().console.product, "TEST-00001");
+    const auto refused = locked.value()->extract("/PS3_GAME/USRDIR/EBOOT.BIN", dir.path() / "no");
+    ASSERT_TRUE(refused.ok());
+    EXPECT_EQ(refused.value().failed.size(), 1U);
+
+    BrowseOptions options;
+    options.keys = {fs::test::test_key(1), key};
+    auto open = open_image_browser(dir.path() / "wii.iso", options);
+    ASSERT_TRUE(open.ok());
+    EXPECT_FALSE(open.value()->info().needs_keys);
+    ASSERT_TRUE(open.value()->extract("/DATA/files/a/b.bin", dir.path() / "out").ok());
+    EXPECT_EQ(read_file(dir.path() / "out" / "b.bin"), data);
+    open = open_image_browser(dir.path() / "ps3.iso", options);
+    ASSERT_TRUE(open.ok());
+    EXPECT_FALSE(open.value()->info().needs_keys);
+    ASSERT_TRUE(open.value()->extract("/PS3_GAME/USRDIR/EBOOT.BIN", dir.path() / "out").ok());
+    EXPECT_EQ(read_file(dir.path() / "out" / "EBOOT.BIN"), program);
+}
+
+/// An Xbox 360 disc opens its game partition first, and the video partition stays in the list.
+TEST(ImageBrowser, PrefersTheGamePartitionOfAnXboxDisc) {
+    TestDir dir;
+    auto image = fs::test::make_xdvdfs_disc({{"default.xex", pattern(100, 1)}}, 0x02080000);
+    const auto video = small_iso("/VIDEO.TXT", pattern(10, 2), 0);
+    std::copy(video.begin(), video.end(), image.begin());
+    test::write_file(dir.path() / "x.iso", image);
+    auto browser = open_image_browser(dir.path() / "x.iso");
+    ASSERT_TRUE(browser.ok()) << browser.error().message;
+    EXPECT_EQ(browser.value()->info().file_system, BrowseFileSystem::xdvdfs);
+    EXPECT_GE(browser.value()->info().volumes.size(), 2U);
+    BrowseOptions options;
+    options.volume = 1;
+    browser = open_image_browser(dir.path() / "x.iso", options);
+    ASSERT_TRUE(browser.ok());
+    EXPECT_TRUE(browser.value()->stat("/VIDEO.TXT").ok());
+}
+
+/// The files of a Dreamcast disc can be in the last data track, after the audio tracks of the second area.
+TEST(ImageBrowser, ReadsDreamcastFilesFromALaterDataTrack) {
+    TestDir dir;
+    const auto data = pattern(5000, 9);
+    constexpr u64 kArea = 45000;
+    // The volume, cut in two tracks: the folders in track 3, and the file in track 5 after a gap in place of audio.
+    auto volume = small_iso("/1ST_READ.BIN", data, kArea);
+    fs::test::put_text(volume, 0, "SEGA SEGAKATANA SEGA ENTERPRISES");
+    const usize file_at = volume.size() / fs::kUserSectorBytes - 3;
+    const auto cut = volume.begin() + static_cast<std::ptrdiff_t>(file_at * fs::kUserSectorBytes);
+    test::write_file(dir.path() / "track01.iso", std::vector<u8>(2048 * 4));
+    test::write_file(dir.path() / "track02.raw", std::vector<u8>(2352 * 4));
+    test::write_file(dir.path() / "track03.iso", {volume.begin(), cut});
+    test::write_file(dir.path() / "track05.iso", {cut, volume.end()});
+    test::write_text(dir.path() / "disc.gdi",
+                     "4\n1 0 4 2048 track01.iso 0\n2 4 0 2352 track02.raw 0\n3 45000 4 2048 track03.iso 0\n4 " +
+                         std::to_string(kArea + file_at) + " 4 2048 track05.iso 0\n");
+    auto browser = open_image_browser(dir.path() / "disc.gdi");
+    ASSERT_TRUE(browser.ok()) << browser.error().message;
+    EXPECT_EQ(browser.value()->info().console.system, fs::ConsoleSystem::dreamcast);
+    std::vector<u8> bytes(data.size());
+    const auto n = browser.value()->read("/1ST_READ.BIN", 0, bytes);
+    ASSERT_TRUE(n.ok()) << n.error().message;
+    EXPECT_EQ(bytes, data);
+}
+
+/// A PC Engine disc has no file system: its tracks and its program show as files.
+TEST(ImageBrowser, ShowsTheTracksOfAPcEngineDisc) {
+    TestDir dir;
+    std::vector<u8> data(20 * 2048);
+    data[2048 + 2] = 2;
+    data[2048 + 3] = 1;
+    fs::test::put_text(data, 2048 + 0x20, "PC Engine CD-ROM SYSTEM");
+    fs::test::put_text(data, 2048 + 0x6A, "TEST GAME");
+    test::write_file(dir.path() / "1.bin", std::vector<u8>(400 * 2352));
+    test::write_file(dir.path() / "2.bin", data);
+    test::write_text(dir.path() / "d.cue",
+                     "FILE \"1.bin\" BINARY\n  TRACK 01 AUDIO\n    INDEX 01 00:00:00\n"
+                     "FILE \"2.bin\" BINARY\n  TRACK 02 MODE1/2048\n    INDEX 01 00:00:00\n");
+    auto browser = open_image_browser(dir.path() / "d.cue");
+    ASSERT_TRUE(browser.ok()) << browser.error().message;
+    EXPECT_EQ(browser.value()->info().file_system, BrowseFileSystem::tracks);
+    EXPECT_EQ(browser.value()->info().label, "TEST GAME");
+    const auto files = browser.value()->list("/");
+    ASSERT_TRUE(files.ok());
+    ASSERT_EQ(files.value().size(), 3U);
+    EXPECT_EQ(files.value()[0].name, "Boot program.bin");
+    EXPECT_EQ(files.value()[0].size, 2048U);
+}
+
+/// A Form 2 file of a CD-ROM XA disc gives all its 2352-byte sectors in a RIFF file, and other files stay as they are.
+TEST(ImageBrowser, ReadsForm2FilesAsRawSectors) {
+    TestDir dir;
+    const auto plain = pattern(3000, 4);
+    fs::IsoBuilder builder;
+    ASSERT_TRUE(builder.add_file("/PLAIN.TXT", plain.size(), {}, fs::bytes_reader(plain)).ok());
+    constexpr u32 kMovieAt = 60;
+    constexpr u32 kMovieSectors = 40;
+    ASSERT_TRUE(builder.add_placed_file("/MOVIE.STR", {}, {kMovieAt, u64{kMovieSectors} * 2048, true, 1}).ok());
+    fs::IsoBuildOptions options;
+    options.xa = true;
+    fs::MemorySink sink(2048);
+    ASSERT_TRUE(builder.build(sink, options).ok());
+    auto user = sink.bytes();
+    ASSERT_LE(user.size(), usize{kMovieAt} * 2048);
+    user.resize(usize{kMovieAt} * 2048);
+    std::vector<u8> raw(usize{kMovieAt + kMovieSectors} * 2352);
+    const auto movie = pattern(fs::kForm2SectorBytes, 8);
+    for (u32 i = 0; i < kMovieAt + kMovieSectors; ++i) {
+        const std::span<u8, fs::kRawSectorBytes> out(&raw[usize{i} * 2352], 2352);
+        if (i < kMovieAt) {
+            fs::encode_mode2_form1_sector(i, {}, std::span<const u8, 2048>(&user[usize{i} * 2048], 2048), out);
+        } else {
+            fs::encode_mode2_form2_sector(i, {1, 0, fs::kXaVideo, 0},
+                                          std::span<const u8, fs::kForm2SectorBytes>(movie.data(), movie.size()), out);
+        }
+    }
+    test::write_file(dir.path() / "xa.bin", raw);
+    test::write_text(dir.path() / "xa.cue", "FILE \"xa.bin\" BINARY\n  TRACK 01 MODE2/2352\n    INDEX 01 00:00:00\n");
+    auto browser = open_image_browser(dir.path() / "xa.cue");
+    ASSERT_TRUE(browser.ok()) << browser.error().message;
+    ASSERT_TRUE(browser.value()->extract("/", dir.path() / "out").ok());
+    EXPECT_EQ(read_file(dir.path() / "out" / "PLAIN.TXT"), plain);
+    const auto file = read_file(dir.path() / "out" / "MOVIE.STR");
+    ASSERT_EQ(file.size(), 44U + usize{kMovieSectors} * 2352);
+    EXPECT_EQ(std::memcmp(file.data(), "RIFF", 4), 0);
+    EXPECT_EQ(std::memcmp(&file[8], "CDXAfmt ", 8), 0);
+    EXPECT_TRUE(std::equal(file.begin() + 44, file.end(), raw.begin() + std::ptrdiff_t{kMovieAt} * 2352));
 }
 
 }  // namespace

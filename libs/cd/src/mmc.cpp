@@ -184,6 +184,11 @@ Cdb read10_cdb(s32 lba, u16 count) noexcept {
     return cdb;
 }
 
+/// Makes READ CAPACITY.
+Cdb read_capacity_cdb() noexcept {
+    return make(0x25, 10);
+}
+
 /// Makes SYNCHRONIZE CACHE.
 Cdb synchronize_cache_cdb(bool immediate) noexcept {
     Cdb cdb = make(0x35, 10);

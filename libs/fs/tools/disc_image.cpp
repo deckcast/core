@@ -16,53 +16,50 @@
 // "files" writes one line for each entry of the ISO 9660 file system on the first data track (with Rock Ridge or
 // Joliet names when the volume has them): the path, the type (d folder, l symbolic link, f file), and the size and
 // the FNV-1a 64-bit hash of a file or the target of a link. The fields are separated by tab characters.
-// "hfs-files" writes the same lines for the HFS volume of the first data track (the data fork of each file).
-// "fat-files" writes the same lines for the FAT12, FAT16 or FAT32 volume of a volume image file (not a disc image
-// container), and a first line with the FAT type and the label.
-// "exfat-files" writes the same lines for the exFAT volume of a volume image file, and a first line with "exFAT" and
-// the label.
-// "ntfs-files" writes the same lines for the NTFS volume of a volume image file, and a first line with "NTFS", the
-// version and the label.
-// "archive-files" writes the same lines for the files of an archive (archive.hpp), and a first line with the format
-// and the filters. Files are read in parts of 64 KiB.
-// "hfsplus-files" writes the same lines for the HFS+ volume of a DMG file (any kind that dc_fs reads) or of a raw disk
-// or volume image file, and a first line with "HFS+" or "HFSX" and the label.
-// "ensoniq-files" writes the same lines for the Ensoniq EPS, ASR or VFX-SD disk of a raw floppy image file, and a first
-// line with "Ensoniq EPS" or "Ensoniq VFX" and the label.
-// "hfe" decodes the MFM sectors of an HFE floppy image and writes the version, the tracks, the sides, the sectors on a
-// track, the sector size, the missing and bad sectors, and the FNV-1a 64-bit hash of the flat image. With OUTPUT, it
-// also writes the flat image to that file.
-// "e4-files" writes the same lines for the folders and files of an E-mu E4 volume (a raw image file of 512-byte blocks,
-// or of 2048-byte CD-ROM sectors), and a first line with "E4", the folders and the files.
-// "e4-bank" writes one line for each item of an E-mu E4 bank file or an Emulator X bank or sample file (type, number,
-// name, and for a sample the rate, the channels, the frames and the loop), and with FOLDER writes each sample there
-// as a WAV file named by its number.
-// "d64-files" writes the same lines for the files of a Commodore 1541 disk image (D64), and a first line with "D64",
-// the tracks and the disk name.
-// "d64-make OUTPUT LABEL ID [NAME TYPE FILE]..." makes a new 35-track D64 image with make_d64_image(): each file
-// gets its name, its type ("p" PRG, "s" SEQ or "u" USR) and the bytes of FILE.
-// "floppy-edit" runs the lines of SCRIPT on the FAT12 or FAT16 image file IMAGE and writes the image again. Each line
-// has fields separated by tab characters: "new FORMAT LABEL" (a new image of a floppy format, by its name or its size
-// in bytes), "add PATH FILE", "mkdir PATH", "rm PATH", "mv PATH NAME", "label TEXT". It stops at the first line that
-// fails. "fat-deleted" writes one line for each deleted file or folder that FatVolume::deleted() finds in the FAT
-// volume of a volume image file: the path, the type (d or f), the confidence, and the size and the FNV-1a 64-bit hash
-// of a file. The fields are separated by tab characters. "exfat-deleted" writes the same lines for the exFAT volume of
-// a volume image file (ExfatVolume::deleted()). "ntfs-deleted" writes the same lines for the NTFS volume of a volume
-// image file (NtfsVolume::deleted()). "lost" writes the same lines for the files that find_lost_files() finds in the
-// free space of a FAT, exFAT or NTFS volume image file, or in the whole file when it has none of them. Its first line
-// gives the kind of space. "sessions" reads a user-data image file of 2048-byte blocks where block N is sector N (the
-// sessions of a multisession disc, with zero blocks between them), finds the ISO 9660 volume of each session with a
-// full scan (find_session_volumes()), and writes one line for each volume: "session", the number, the first block, the
-// blocks and the label. Then it writes the files of the earlier sessions (earlier_session_files()) as "fat-deleted"
-// does, with the session number and "replaced" or "deleted" before each line. "partitions" reads the partition table of
-// a raw disk image file (not a disc image container) and writes the scheme, then one line for each partition: the
-// number, the first 512-byte sector, the 512-byte sectors, the type (the MBR type byte in hexadecimal, the GPT type
-// GUID or the Apple type) and the name. The fields are separated by tab characters. "check" runs the read-only
-// consistency check of the volume of a volume image file, or of partition N of a disk image file with "--partition N"
-// (check_volume()), and writes the report as text, or as JSON with "--json". "--deep" also expands each compression
-// unit of the compressed files (CheckOptions::deep). Its exit code is 0 for a volume without
-// problems and 4 for a volume with problems. "repair" repairs the volume of an image file, or of partition N, in
-// place (repair_volume()): FAT, exFAT, ext2, ext3, ext4, HFS+ and NTFS. A repair can lose data, so it writes only with
+// "game-files" writes the same lines for the 3DO Opera, Xbox XDVDFS or GameCube file system of the first data track,
+// and a first line with "3DO", "XDVDFS" or "GameCube" and the label or the title. With KEYFILE after IMAGE, it writes
+// the files of a Wii, Wii U or PlayStation 3 disc that the keys of the file open. "hfs-files" writes the same lines for
+// the HFS volume of the first data track (the data fork of each file). "fat-files" writes the same lines for the FAT12,
+// FAT16 or FAT32 volume of a volume image file (not a disc image container), and a first line with the FAT type and the
+// label. "exfat-files" writes the same lines for the exFAT volume of a volume image file, and a first line with "exFAT"
+// and the label. "ntfs-files" writes the same lines for the NTFS volume of a volume image file, and a first line with
+// "NTFS", the version and the label. "archive-files" writes the same lines for the files of an archive (archive.hpp),
+// and a first line with the format and the filters. Files are read in parts of 64 KiB. "hfsplus-files" writes the same
+// lines for the HFS+ volume of a DMG file (any kind that dc_fs reads) or of a raw disk or volume image file, and a
+// first line with "HFS+" or "HFSX" and the label. "ensoniq-files" writes the same lines for the Ensoniq EPS, ASR or
+// VFX-SD disk of a raw floppy image file, and a first line with "Ensoniq EPS" or "Ensoniq VFX" and the label. "hfe"
+// decodes the MFM sectors of an HFE floppy image and writes the version, the tracks, the sides, the sectors on a track,
+// the sector size, the missing and bad sectors, and the FNV-1a 64-bit hash of the flat image. With OUTPUT, it also
+// writes the flat image to that file. "e4-files" writes the same lines for the folders and files of an E-mu E4 volume
+// (a raw image file of 512-byte blocks, or of 2048-byte CD-ROM sectors), and a first line with "E4", the folders and
+// the files. "e4-bank" writes one line for each item of an E-mu E4 bank file or an Emulator X bank or sample file
+// (type, number, name, and for a sample the rate, the channels, the frames and the loop), and with FOLDER writes each
+// sample there as a WAV file named by its number. "d64-files" writes the same lines for the files of a Commodore 1541
+// disk image (D64), and a first line with "D64", the tracks and the disk name. "d64-make OUTPUT LABEL ID [NAME TYPE
+// FILE]..." makes a new 35-track D64 image with make_d64_image(): each file gets its name, its type ("p" PRG, "s" SEQ
+// or "u" USR) and the bytes of FILE. "floppy-edit" runs the lines of SCRIPT on the FAT12 or FAT16 image file IMAGE and
+// writes the image again. Each line has fields separated by tab characters: "new FORMAT LABEL" (a new image of a floppy
+// format, by its name or its size in bytes), "add PATH FILE", "mkdir PATH", "rm PATH", "mv PATH NAME", "label TEXT". It
+// stops at the first line that fails. "fat-deleted" writes one line for each deleted file or folder that
+// FatVolume::deleted() finds in the FAT volume of a volume image file: the path, the type (d or f), the confidence, and
+// the size and the FNV-1a 64-bit hash of a file. The fields are separated by tab characters. "exfat-deleted" writes the
+// same lines for the exFAT volume of a volume image file (ExfatVolume::deleted()). "ntfs-deleted" writes the same lines
+// for the NTFS volume of a volume image file (NtfsVolume::deleted()). "lost" writes the same lines for the files that
+// find_lost_files() finds in the free space of a FAT, exFAT or NTFS volume image file, or in the whole file when it has
+// none of them. Its first line gives the kind of space. "sessions" reads a user-data image file of 2048-byte blocks
+// where block N is sector N (the sessions of a multisession disc, with zero blocks between them), finds the ISO 9660
+// volume of each session with a full scan (find_session_volumes()), and writes one line for each volume: "session", the
+// number, the first block, the blocks and the label. Then it writes the files of the earlier sessions
+// (earlier_session_files()) as "fat-deleted" does, with the session number and "replaced" or "deleted" before each
+// line. "partitions" reads the partition table of a raw disk image file (not a disc image container) and writes the
+// scheme, then one line for each partition: the number, the first 512-byte sector, the 512-byte sectors, the type (the
+// MBR type byte in hexadecimal, the GPT type GUID or the Apple type) and the name. The fields are separated by tab
+// characters. "check" runs the read-only consistency check of the volume of a volume image file, or of partition N of a
+// disk image file with "--partition N" (check_volume()), and writes the report as text, or as JSON with "--json".
+// "--deep" also expands each compression unit of the compressed files (CheckOptions::deep). Its exit code is 0 for a
+// volume without problems and 4 for a volume with problems. "repair" repairs the volume of an image file, or of
+// partition N, in place (repair_volume()): FAT, exFAT, ext2, ext3, ext4, HFS+ and NTFS. A repair can lose data, so it
+// writes only with
 // "--yes"; without it, it writes the warning and stops with exit code 3. "--dry-run" writes the changes that it would
 // make and changes nothing. The exit code is 0 when the volume is clean after the repair and 4 when it still has
 // problems.
@@ -79,6 +76,7 @@
 #include <deckcast/fs/discjuggler.hpp>
 #include <deckcast/fs/dmg.hpp>
 #include <deckcast/fs/emu_e4.hpp>
+#include <deckcast/fs/encrypted_disc.hpp>
 #include <deckcast/fs/ensoniq.hpp>
 #include <deckcast/fs/exfat_reader.hpp>
 #include <deckcast/fs/fat_image.hpp>
@@ -90,12 +88,15 @@
 #include <deckcast/fs/iso9660.hpp>
 #include <deckcast/fs/isobuster.hpp>
 #include <deckcast/fs/nero.hpp>
+#include <deckcast/fs/nintendo_disc.hpp>
 #include <deckcast/fs/ntfs_reader.hpp>
+#include <deckcast/fs/opera.hpp>
 #include <deckcast/fs/partition.hpp>
 #include <deckcast/fs/recover.hpp>
 #include <deckcast/fs/removable_drive.hpp>
 #include <deckcast/fs/session_scan.hpp>
 #include <deckcast/fs/volume_check.hpp>
+#include <deckcast/fs/xdvdfs.hpp>
 
 #include <algorithm>
 #include <array>
@@ -257,6 +258,65 @@ int print_hfs_files(DiscImage& image) {
     }
     std::fputs("The image has no data track\n", stderr);
     return 1;
+}
+
+/// Writes the entries of a file system of a game console on the first data track, as print_files() does for ISO 9660,
+/// after a line with the file system and its label. key_file has the keys of a Wii, Wii U or PlayStation 3 disc, or it
+/// is nullptr.
+int print_game_files(DiscImage& image, const char* key_file) {
+    const auto& tracks = image.layout().tracks;
+    const auto data =
+        std::find_if(tracks.begin(), tracks.end(), [](const ImageTrack& t) { return t.mode != TrackMode::audio; });
+    if (data == tracks.end()) {
+        std::fputs("The image has no data track\n", stderr);
+        return 1;
+    }
+    auto source = image.track_source(static_cast<usize>(data - tracks.begin()));
+    if (!source.ok()) {
+        std::fprintf(stderr, "%s\n", source.error().message.c_str());
+        return 1;
+    }
+    /// Writes one volume after its first line. A damaged volume gives a bad exit code.
+    const auto print = [](auto& volume, const char* name, const std::string& label) {
+        if (!volume.ok()) {
+            std::fprintf(stderr, "%s\n", volume.error().message.c_str());
+            return 1;
+        }
+        std::printf("%s\t%s\n", name, label.c_str());
+        const int status = print_walk(volume.value());
+        return status != 0 || volume.value().info().damaged ? 1 : 0;
+    };
+    if (has_opera(*source.value())) {
+        auto volume = open_opera(*source.value());
+        return print(volume, "3DO", volume.ok() ? volume.value().info().label : std::string());
+    }
+    if (find_xdvdfs(*source.value())) {
+        auto volume = open_xdvdfs(*source.value());
+        return print(volume, "XDVDFS", std::string());
+    }
+    if (key_file != nullptr) {
+        const auto keys = read_disc_keys(path_from_utf8(key_file));
+        if (!keys.ok()) {
+            std::fprintf(stderr, "%s\n", keys.error().message.c_str());
+            return 1;
+        }
+        auto disc = std::move(source).value();
+        if (open_ps3_disc(disc, keys.value()) != Ps3Disc::other) {
+            auto iso = open_iso9660(*disc);
+            std::puts("PlayStation 3\t");
+            return iso.ok() ? print_walk(iso.value()) : 1;
+        }
+        const bool wii_u = has_wii_u_disc(*disc);
+        auto parts = wii_u ? open_wii_u_disc(*disc, keys.value()) : open_wii_disc(*disc, keys.value());
+        if (!parts.ok() || parts.value()->locked() > 0) {
+            std::fputs("The keys do not open the disc\n", stderr);
+            return 1;
+        }
+        std::printf("%s\t\n", wii_u ? "Wii U" : "Wii");
+        return print_walk(*parts.value());
+    }
+    auto volume = open_nintendo_disc(*source.value());
+    return print(volume, "GameCube", volume.ok() ? volume.value().info().title : std::string());
 }
 
 /// Reads all of a fork of an archive entry and adds its bytes to an FNV-1a hash. It writes the error and gives false
@@ -1050,6 +1110,9 @@ int main(int argc, char** argv) {
     }
     if (command == "files") {
         return print_files(*image.value());
+    }
+    if (command == "game-files") {
+        return print_game_files(*image.value(), argc > 3 ? argv[3] : nullptr);
     }
     if (command == "hfs-files") {
         return print_hfs_files(*image.value());

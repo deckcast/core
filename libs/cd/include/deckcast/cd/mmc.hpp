@@ -118,6 +118,9 @@ enum class Rotation : u8 {
 /// Makes READ (10) (28h) of count data sectors (2048 bytes each) from an LBA.
 [[nodiscard]] Cdb read10_cdb(s32 lba, u16 count) noexcept;
 
+/// Makes READ CAPACITY (25h). The answer has 8 bytes: the last LBA and the size of a sector.
+[[nodiscard]] Cdb read_capacity_cdb() noexcept;
+
 /// Makes SYNCHRONIZE CACHE (35h). With immediate, the drive returns before the cache is written.
 [[nodiscard]] Cdb synchronize_cache_cdb(bool immediate) noexcept;
 

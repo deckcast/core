@@ -32,6 +32,12 @@ dc_add_library(fs
     src/clonecd.cpp
     src/disc_containers.cpp
     src/disc_image.cpp
+    src/disc_text.cpp
+    src/console_disc.cpp
+    src/nintendo_disc.cpp
+    src/opera.cpp
+    src/track_volume.cpp
+    src/xdvdfs.cpp
     src/dmg.cpp
     src/dmg_store.cpp
     src/el_torito.cpp
@@ -74,6 +80,14 @@ dc_add_library(fs
     src/photo_cd.cpp
     src/photo_cd_writer.cpp
     src/fat32.cpp
+    src/disc_crypto.cpp
+    src/encrypted_disc.cpp
+    src/game_containers.cpp
+    src/wia.cpp
+    src/chd.cpp
+    src/flac_frame.cpp
+    src/wii_cluster.cpp
+    src/wii_u_disc.cpp
     src/fat_editor.cpp
     src/fat_image.cpp
     src/exfat_reader.cpp
@@ -153,6 +167,8 @@ dc_add_library(fs
     tests/cd_sector_test.cpp
     tests/disc_containers_test.cpp
     tests/disc_image_test.cpp
+    tests/console_disc_test.cpp
+    tests/game_volume_test.cpp
     tests/dmg_test.cpp
     tests/dmg_kinds_test.cpp
     tests/el_torito_test.cpp
@@ -195,6 +211,9 @@ dc_add_library(fs
     tests/volume_test.cpp
     tests/record_volume_test.cpp
     tests/checksum_test.cpp
+    tests/encrypted_disc_test.cpp
+    tests/game_containers_test.cpp
+    tests/chd_test.cpp
     tests/packed_image_test.cpp
     tests/photo_cd_test.cpp
     tests/photo_cd_writer_test.cpp
@@ -223,6 +242,7 @@ dc_add_library(fs
     tests/wim_split_test.cpp
   BENCHMARKS
     bench/fs_bench.cpp
+    bench/game_disc_bench.cpp
     bench/image_pack_bench.cpp)
 
 # The removable drive back end of each operating system.
@@ -262,7 +282,7 @@ foreach(lib bzip2 lzma lzfse)
     set(_dc_fs_${lib} 0)
   endif()
 endforeach()
-# The SquashFS reader uses libzstd for zstd images when it is there.
+# The SquashFS and RVZ readers use libzstd when it is there.
 if(TARGET deckcast::zstd)
   target_link_libraries(dc_fs PRIVATE deckcast::zstd)
   set(_dc_fs_zstd 1)
@@ -284,7 +304,7 @@ endif()
 if(TARGET dc_fs_tests)
   target_include_directories(dc_fs_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/src)
 endif()
-# The DMG reader and writer use the crypto library of OpenSSL for encrypted images when it is there.
+# The DMG reader and writer and the readers of encrypted game discs use the crypto library of OpenSSL when it is there.
 if(TARGET deckcast::openssl_crypto)
   target_link_libraries(dc_fs PRIVATE deckcast::openssl_crypto)
   set(_dc_fs_openssl 1)

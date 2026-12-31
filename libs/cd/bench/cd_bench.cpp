@@ -8,6 +8,7 @@
 #include <deckcast/cd/data_burn.hpp>
 #include <deckcast/cd/ddp.hpp>
 #include <deckcast/cd/dpm.hpp>
+#include <deckcast/cd/dvd_frame.hpp>
 #include <deckcast/cd/image_burn.hpp>
 #include <deckcast/cd/mmc.hpp>
 #include <deckcast/cd/offset.hpp>
@@ -18,6 +19,7 @@
 
 #include "../tests/emulated_burner.hpp"
 #include "../tests/emulated_disc.hpp"
+#include "../tests/nintendo_frames.hpp"
 
 #include <benchmark/benchmark.h>
 
@@ -520,5 +522,21 @@ void BM_WriteImageDisc(benchmark::State& state) {
     state.SetBytesProcessed(state.iterations() * 7200 * 2352);
 }
 BENCHMARK(BM_WriteImageDisc)->Unit(benchmark::kMillisecond);
+
+/// Finds the scramble value and decodes one block of a GameCube or Wii disc. An LG GDR drive gives about 20 MB/s.
+void BM_DecodeNintendoBlock(benchmark::State& state) {
+    const std::vector<u8> data(dc::cd::dvd_block_frames * 2048, 0x5A);
+    const auto frames = dc::cd::test::nintendo_block(data, dc::cd::dvd_first_psn, false, 0x1234);
+    std::vector<u8> out(data.size());
+    for (auto _ : state) {
+        if (!dc::cd::decode_nintendo_block(frames, out)) {
+            state.SkipWithError("decode_nintendo_block failed");
+            break;
+        }
+        benchmark::DoNotOptimize(out.data());
+    }
+    state.SetBytesProcessed(state.iterations() * static_cast<s64>(data.size()));
+}
+BENCHMARK(BM_DecodeNintendoBlock)->Unit(benchmark::kMicrosecond);
 
 }  // namespace

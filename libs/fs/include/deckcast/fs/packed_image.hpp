@@ -13,12 +13,21 @@
 ///   a password (AES) gives unsupported.
 /// - GZ (gzip): a reader keeps access points every 4 MiB, so that a read at random goes back to the nearest point.
 /// - BZ2 (bzip2): each bzip2 block is found by its signature and is read alone.
+/// - GCZ, WBFS, WIA, RVZ and the CISO of Nintendo discs (GameCube and Wii), and WUX (Wii U). They only leave out or
+///   compress sectors. The partitions of a Wii or Wii U disc stay encrypted. A WIA or RVZ file keeps the
+///   partitions of a Wii disc without their encryption: the reader makes the encryption again (it needs OpenSSL).
+/// - CHD (MAME, version 5): hunks of deflate, LZMA, Zstandard, Huffman or FLAC data. A file that needs a parent file
+///   gives unsupported.
 /// - ZIP: the largest file of the archive (stored or deflate), with ZIP64.
 ///
 /// Each format is written from public descriptions: the maxcso format notes for CSO, ZSO and DAX, the ISZ format
 /// specification of EZB Systems, RFC 1951 and RFC 1952, the bzip2 format notes, and the ZIP application note
 /// (APPNOTE.TXT). JSO has no published specification: the reader follows the community notes of its header and is
 /// not tested with files of other programs.
+///
+/// GCZ, WBFS, WUX and the Nintendo CISO have no complete published specification. The readers of GCZ, WBFS, WIA and
+/// CISO are tested with files of wit, and the reader of CHD with files of chdman. Both are black boxes. WIA and RVZ
+/// follow the format description of Dolphin.
 ///
 /// The writers make CSO (version 1 or 2), ZSO, DAX, GZ, BZ2 and ZIP files.
 
@@ -37,15 +46,22 @@ class DiscImage;
 
 /// The compressed image formats.
 enum class PackedFormat : u8 {
-    unknown,  ///< Not a compressed image.
-    cso,      ///< CSO or CISO (deflate; LZ4 also in version 2).
-    zso,      ///< ZSO or ZISO (LZ4).
-    jso,      ///< JSO or JISO (LZO1X or zlib).
-    dax,      ///< DAX (zlib frames of 8192 bytes).
-    isz,      ///< ISZ of UltraISO (zlib or bzip2 chunks).
-    gzip,     ///< A gzip file (.gz).
-    bzip2,    ///< A bzip2 file (.bz2).
-    zip,      ///< A ZIP archive: its largest file.
+    unknown,        ///< Not a compressed image.
+    cso,            ///< CSO or CISO (deflate; LZ4 also in version 2).
+    zso,            ///< ZSO or ZISO (LZ4).
+    jso,            ///< JSO or JISO (LZO1X or zlib).
+    dax,            ///< DAX (zlib frames of 8192 bytes).
+    isz,            ///< ISZ of UltraISO (zlib or bzip2 chunks).
+    gzip,           ///< A gzip file (.gz).
+    bzip2,          ///< A bzip2 file (.bz2).
+    zip,            ///< A ZIP archive: its largest file.
+    gcz,            ///< GCZ of Dolphin (GameCube and Wii): zlib blocks.
+    wbfs,           ///< A WBFS file with one GameCube or Wii disc, also in parts (.wbfs, .wbf1, ...).
+    nintendo_ciso,  ///< The CISO of GameCube and Wii discs: a map of the blocks that the file has.
+    wux,            ///< WUX (Wii U): each different sector one time.
+    wia,            ///< WIA of wit (GameCube and Wii).
+    rvz,            ///< RVZ of Dolphin (GameCube and Wii).
+    chd,            ///< CHD version 5 of MAME: a DVD or a hard disk. open_disc_image() opens a CD or a GD-ROM.
 };
 
 /// Gives the name of a format, for example "CSO".

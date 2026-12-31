@@ -48,6 +48,13 @@ struct Extent {
     u64 length{0};  ///< The length in bytes.
 };
 
+/// The attribute bits of a file on a CD-ROM XA volume (Entry::xa_attributes).
+enum XaAttribute : u16 {
+    kXaAttrForm2 = 0x1000,        ///< The file has Mode 2 Form 2 sectors.
+    kXaAttrInterleaved = 0x2000,  ///< The sectors of the file are interleaved (sound with video or data).
+    kXaAttrCdda = 0x4000,         ///< The file is a part of a CD-DA track.
+};
+
 /// A file or a folder.
 struct Entry {
     std::string name;             ///< The name in UTF-8, without the ";1" version.
@@ -60,6 +67,8 @@ struct Entry {
     u32 mode{0};                  ///< The POSIX file mode of Rock Ridge (type and permissions), or 0 without it.
     std::string link;             ///< The target of a Rock Ridge symbolic link, for example "../lib/a.so", or empty.
     u64 id{0};                    ///< The node ID of the file system (the HFS catalog node ID), or 0.
+    u16 xa_attributes{0};         ///< The XaAttribute bits of a CD-ROM XA record, or 0 without one.
+    u8 xa_file{0};                ///< The file number of a CD-ROM XA record.
 };
 
 /// A write of bytes at a byte offset of the source of a volume.

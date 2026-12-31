@@ -101,6 +101,16 @@ std::optional<Record> parse_record(std::span<const u8> bytes) {
     return r;
 }
 
+/// Takes the attributes and the file number from the 14-byte CD-ROM XA record of a System Use area. The record has the
+/// owner (4 bytes), the attributes, "XA" and the file number.
+void apply_xa(std::span<const u8> system_use, Entry& e) {
+    constexpr usize kXaRecordBytes = 14;
+    if (system_use.size() >= kXaRecordBytes && system_use[6] == 'X' && system_use[7] == 'A') {
+        e.xa_attributes = detail::be16(&system_use[4]);
+        e.xa_file = system_use[8];
+    }
+}
+
 /// Gives the entry of a record with the name in UTF-8.
 Entry to_entry(const Record& r, bool joliet) {
     Entry e;
@@ -115,6 +125,7 @@ Entry to_entry(const Record& r, bool joliet) {
     e.size = r.length;
     e.modified = r.date;
     e.extents.push_back({r.block, r.length});
+    apply_xa(r.system_use, e);
     return e;
 }
 

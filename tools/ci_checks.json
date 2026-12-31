@@ -42,6 +42,22 @@
       "libs/fs/*/iso9660.*",
       "tools/rock_ridge_check.py"
     ],
+    "game_discs": [
+      "libs/fs/*/opera.*",
+      "libs/fs/*/xdvdfs.*",
+      "libs/fs/*/nintendo_disc.*",
+      "libs/fs/*/disc_text.*",
+      "libs/fs/*/encrypted_disc.*",
+      "libs/fs/*/disc_crypto.*",
+      "libs/fs/*/wii_cluster.*",
+      "libs/fs/*/game_containers.*",
+      "libs/fs/*/wia.*",
+      "libs/fs/*/chd.*",
+      "libs/fs/*/flac_frame.*",
+      "libs/fs/*/bit_reader.hpp",
+      "libs/fs/*/codecs.*",
+      "tools/game_disc_check.py"
+    ],
     "hfs": [
       "libs/fs/*/hfs.*",
       "libs/fs/*/partition.*",

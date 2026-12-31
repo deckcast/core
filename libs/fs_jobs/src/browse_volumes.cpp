@@ -8,7 +8,9 @@
 #include <deckcast/formats/ensoniq_instrument.hpp>
 #include <deckcast/fs/akai.hpp>
 #include <deckcast/fs/archive.hpp>
+#include <deckcast/fs/cd_sector.hpp>
 #include <deckcast/fs/ensoniq.hpp>
+#include <deckcast/fs/track_volume.hpp>
 
 #include <algorithm>
 #include <array>
@@ -153,6 +155,55 @@ private:
 /// The most parts of a split Ensoniq instrument that the browser joins.
 constexpr u8 kMaxInstrumentParts = 16;
 
+/// A volume whose Form 2, interleaved and CD-DA files read as RIFF files of raw sectors.
+class RawFileVolume final : public fs::Volume {
+public:
+    /// Keeps the volume and the image.
+    RawFileVolume(std::unique_ptr<fs::Volume> inner, fs::DiscImage& image) : inner_(std::move(inner)), image_(image) {
+        root_ = inner_->root();
+    }
+
+    /// Lists a folder of the wrapped volume, with the size of the RIFF file for each raw file.
+    [[nodiscard]] Result<std::vector<fs::Entry>> list(const fs::Entry& folder) override {
+        auto entries = inner_->list(folder);
+        if (entries.ok()) {
+            for (auto& e : entries.value()) {
+                if (is_raw(e)) {
+                    e.size = fs::kRawSectorHeaderBytes + u64{sectors_of(e)} * fs::kRawSectorBytes;
+                }
+            }
+        }
+        return entries;
+    }
+
+    /// Reads a raw file from the image, or another file from the wrapped volume.
+    [[nodiscard]] Result<usize> read(const fs::Entry& file, u64 offset, std::span<u8> out) override {
+        if (!is_raw(file)) {
+            return inner_->read(file, offset, out);
+        }
+        const u32 sectors = sectors_of(file);
+        const auto header = (file.xa_attributes & fs::kXaAttrCdda) != 0 ? fs::wav_sector_header(sectors)
+                                                                        : fs::cdxa_sector_header(sectors, file);
+        return fs::read_raw_sector_file(image_, header, static_cast<s32>(file.extents.front().block), sectors, offset,
+                                        out);
+    }
+
+private:
+    /// Tells if the 2048-byte blocks of a file do not have all its data.
+    static bool is_raw(const fs::Entry& e) noexcept {
+        constexpr u16 kRaw = fs::kXaAttrForm2 | fs::kXaAttrInterleaved | fs::kXaAttrCdda;
+        return !e.folder && e.extents.size() == 1 && (e.xa_attributes & kRaw) != 0;
+    }
+
+    /// Gives the sectors of a file. The record of the file counts 2048 bytes for each sector, also for Form 2.
+    static u32 sectors_of(const fs::Entry& e) noexcept {
+        return static_cast<u32>((e.extents.front().length + fs::kUserSectorBytes - 1) / fs::kUserSectorBytes);
+    }
+
+    std::unique_ptr<fs::Volume> inner_;
+    fs::DiscImage& image_;
+};
+
 }  // namespace
 
 /// Splits a path such as "/PHOTOS/2026" into its parts. Empty parts and "." are left out.
@@ -168,6 +219,11 @@ std::vector<std::string> split_path(std::string_view path) {
         at = end + 1;
     }
     return parts;
+}
+
+/// Makes the wrapper of the volume.
+std::unique_ptr<fs::Volume> make_raw_file_volume(std::unique_ptr<fs::Volume> volume, fs::DiscImage& image) {
+    return std::make_unique<RawFileVolume>(std::move(volume), image);
 }
 
 /// Makes the volume of an open archive.

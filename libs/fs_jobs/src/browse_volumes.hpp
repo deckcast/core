@@ -8,6 +8,7 @@
 #include <deckcast/base/types.hpp>
 #include <deckcast/formats/sample_bank.hpp>
 #include <deckcast/fs/archive.hpp>
+#include <deckcast/fs/disc_image.hpp>
 #include <deckcast/fs/volume.hpp>
 
 #include <functional>
@@ -43,6 +44,12 @@ std::unique_ptr<fs::Volume> own(V&& volume) {
 /// Makes a volume of the files and folders of an archive. A Macintosh file with a resource fork also gets a hidden
 /// AppleDouble twin ("._name").
 [[nodiscard]] std::unique_ptr<fs::Volume> make_archive_volume(std::unique_ptr<fs::Archive> archive);
+
+/// Wraps a volume of a CD-ROM XA disc. A file with Form 2 or interleaved sectors reads as a RIFF file of raw sectors
+/// from the image, and a CD-DA file as a WAV file. The other entries are the entries of the volume. The image must live
+/// longer than the volume.
+[[nodiscard]] std::unique_ptr<fs::Volume> make_raw_file_volume(std::unique_ptr<fs::Volume> volume,
+                                                               fs::DiscImage& image);
 
 /// Opens an instrument file of an Ensoniq volume as a sample bank, or gives nullptr for any other file. It reads the
 /// next parts of a split instrument with next_part.

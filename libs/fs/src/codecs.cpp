@@ -13,6 +13,12 @@
 #if DC_FS_HAVE_BZIP2
 #include <bzlib.h>
 #endif
+#if DC_FS_HAVE_LZMA
+#include <lzma.h>
+#endif
+#if DC_FS_HAVE_ZSTD
+#include <zstd.h>
+#endif
 
 namespace dc::fs::detail {
 
@@ -462,6 +468,83 @@ Result<std::vector<u8>> bzip2_block(std::span<const u8> in, int level) {
     (void)in;
     (void)level;
     return fail(ErrorCode::unsupported, "This build has no bzip2");
+#endif
+}
+
+#if DC_FS_HAVE_LZMA
+namespace {
+
+/// Runs a decoder that is ready over all input. Gives the bytes written. The stream closes in all cases.
+Result<usize> run_lzma(lzma_stream& stream, std::span<const u8> in, std::span<u8> out) {
+    stream.next_in = in.data();
+    stream.avail_in = in.size();
+    stream.next_out = out.data();
+    stream.avail_out = out.size();
+    const lzma_ret ret = lzma_code(&stream, LZMA_FINISH);
+    const usize written = out.size() - stream.avail_out;
+    const bool all_read = stream.avail_in == 0;
+    lzma_end(&stream);
+    // A raw stream without an end marker ends when the output is full. The decoder then waits for more space.
+    if (ret != LZMA_STREAM_END && written != out.size() && !(ret == LZMA_OK && all_read)) {
+        return fail(ErrorCode::parse, "The LZMA data is damaged");
+    }
+    return written;
+}
+
+}  // namespace
+#endif
+
+/// The decoder of liblzma that finds the format.
+Result<usize> xz_decompress(std::span<const u8> in, std::span<u8> out) {
+#if DC_FS_HAVE_LZMA
+    lzma_stream stream = LZMA_STREAM_INIT;
+    if (lzma_auto_decoder(&stream, u64{256} << 20U, 0) != LZMA_OK) {
+        return fail(ErrorCode::internal, "Cannot start the LZMA decoder");
+    }
+    return run_lzma(stream, in, out);
+#else
+    (void)in;
+    (void)out;
+    return fail(ErrorCode::unsupported, "This build has no LZMA decoder");
+#endif
+}
+
+/// The raw decoder of liblzma with one filter.
+Result<usize> raw_lzma_decompress(std::span<const u8> in, std::span<u8> out, const RawLzma& options) {
+#if DC_FS_HAVE_LZMA
+    lzma_options_lzma o{};
+    o.dict_size = std::max<u32>(options.dictionary, LZMA_DICT_SIZE_MIN);
+    o.lc = options.lc;
+    o.lp = options.lp;
+    o.pb = options.pb;
+    const std::array<lzma_filter, 2> filters{
+        {{options.lzma2 ? LZMA_FILTER_LZMA2 : LZMA_FILTER_LZMA1, &o}, {LZMA_VLI_UNKNOWN, nullptr}}};
+    lzma_stream stream = LZMA_STREAM_INIT;
+    if (lzma_raw_decoder(&stream, filters.data()) != LZMA_OK) {
+        lzma_end(&stream);
+        return fail(ErrorCode::parse, "The LZMA parameters are not valid");
+    }
+    return run_lzma(stream, in, out);
+#else
+    (void)in;
+    (void)out;
+    (void)options;
+    return fail(ErrorCode::unsupported, "This build has no LZMA decoder");
+#endif
+}
+
+/// One call of the simple interface of libzstd.
+Result<usize> zstd_decompress(std::span<const u8> in, std::span<u8> out) {
+#if DC_FS_HAVE_ZSTD
+    const usize n = ZSTD_decompress(out.data(), out.size(), in.data(), in.size());
+    if (ZSTD_isError(n) != 0U) {
+        return fail(ErrorCode::parse, "The zstd data is damaged");
+    }
+    return n;
+#else
+    (void)in;
+    (void)out;
+    return fail(ErrorCode::unsupported, "This build has no zstd decoder");
 #endif
 }
 

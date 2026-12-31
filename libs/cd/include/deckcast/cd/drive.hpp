@@ -108,6 +108,10 @@ public:
     /// with the failure of the drive.
     [[nodiscard]] Result<void> read_data(s32 lba, u16 count, std::span<u8> buffer);
 
+    /// Gives the number of sectors of a data disc with READ CAPACITY. It fails with parse for a size that is too
+    /// large.
+    [[nodiscard]] Result<s32> read_capacity();
+
     /// Sets the read speed in kB/s (176 kB/s is 1x; 0xFFFF is the maximum).
     [[nodiscard]] Result<void> set_speed(u16 read_kbps);
     /// Sets the read speed in kB/s and the rotation (constant linear or angular velocity).

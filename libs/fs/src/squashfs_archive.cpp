@@ -19,13 +19,6 @@
 #include <utility>
 #include <vector>
 
-#if DC_FS_HAVE_LZMA
-#include <lzma.h>
-#endif
-#if DC_FS_HAVE_ZSTD
-#include <zstd.h>
-#endif
-
 namespace dc::fs::detail {
 
 namespace {
@@ -69,46 +62,6 @@ const char* compressor_name(Compressor c) noexcept {
         case Compressor::zstd: return "zstd";
     }
     return "?";
-}
-
-/// Expands an LZMA or xz stream into out with liblzma. Gives the bytes written.
-Result<usize> expand_xz(std::span<const u8> in, std::span<u8> out) {
-#if DC_FS_HAVE_LZMA
-    lzma_stream stream = LZMA_STREAM_INIT;
-    if (lzma_auto_decoder(&stream, u64{256} << 20, 0) != LZMA_OK) {
-        return fail(ErrorCode::io, "Cannot start the LZMA decoder");
-    }
-    stream.next_in = in.data();
-    stream.avail_in = in.size();
-    stream.next_out = out.data();
-    stream.avail_out = out.size();
-    const lzma_ret ret = lzma_code(&stream, LZMA_FINISH);
-    const usize written = out.size() - stream.avail_out;
-    lzma_end(&stream);
-    if (ret != LZMA_STREAM_END && !(ret == LZMA_OK && stream.avail_in == 0)) {
-        return bad_data("an LZMA block does not expand");
-    }
-    return written;
-#else
-    (void)in;
-    (void)out;
-    return fail(ErrorCode::unsupported, "This build has no LZMA decoder for the SquashFS image");
-#endif
-}
-
-/// Expands a Zstandard frame into out. Gives the bytes written.
-Result<usize> expand_zstd(std::span<const u8> in, std::span<u8> out) {
-#if DC_FS_HAVE_ZSTD
-    const usize n = ZSTD_decompress(out.data(), out.size(), in.data(), in.size());
-    if (ZSTD_isError(n) != 0U) {
-        return bad_data("a zstd block does not expand");
-    }
-    return n;
-#else
-    (void)in;
-    (void)out;
-    return fail(ErrorCode::unsupported, "This build has no zstd decoder for the SquashFS image");
-#endif
 }
 
 /// An expanded metadata block and the offset of the next block.
@@ -198,10 +151,10 @@ private:
         switch (compressor_) {
             case Compressor::gzip: return inflate_block(in, out, DeflateWrap::zlib);
             case Compressor::lzma:
-            case Compressor::xz: return expand_xz(in, out);
+            case Compressor::xz: return xz_decompress(in, out);
             case Compressor::lzo: return lzo1x_decompress(in, out);
             case Compressor::lz4: return lz4_decompress(in, out);
-            case Compressor::zstd: return expand_zstd(in, out);
+            case Compressor::zstd: return zstd_decompress(in, out);
         }
         return fail(ErrorCode::unsupported, "The SquashFS image uses an unknown compressor");
     }

@@ -20,6 +20,7 @@
 #include <deckcast/fs/scrambled_image.hpp>
 #include <deckcast/fs/virtual_disk.hpp>
 
+#include "chd.hpp"
 #include "checksum.hpp"
 #include "dmg_store.hpp"
 
@@ -560,6 +561,13 @@ constexpr std::array kFormats{
     FormatInfo{ImageFormat::gzip, "gzip", open_path<open_packed_image>, PackedFormat::gzip},
     FormatInfo{ImageFormat::bzip2, "bzip2", open_path<open_packed_image>, PackedFormat::bzip2},
     FormatInfo{ImageFormat::zip, "ZIP", open_path<open_packed_image>, PackedFormat::zip},
+    FormatInfo{ImageFormat::gcz, "GCZ", open_path<open_packed_image>, PackedFormat::gcz},
+    FormatInfo{ImageFormat::wbfs, "WBFS", open_path<open_packed_image>, PackedFormat::wbfs},
+    FormatInfo{ImageFormat::nintendo_ciso, "Nintendo CISO", open_path<open_packed_image>, PackedFormat::nintendo_ciso},
+    FormatInfo{ImageFormat::wux, "WUX", open_path<open_packed_image>, PackedFormat::wux},
+    FormatInfo{ImageFormat::wia, "WIA", open_path<open_packed_image>, PackedFormat::wia},
+    FormatInfo{ImageFormat::rvz, "RVZ", open_path<open_packed_image>, PackedFormat::rvz},
+    FormatInfo{ImageFormat::chd, "CHD", open_path<detail::open_chd_image>, PackedFormat::chd},
     FormatInfo{ImageFormat::vhd, "VHD", open_path<open_virtual_disk_image>, PackedFormat::unknown,
                VirtualDiskFormat::vhd},
     FormatInfo{ImageFormat::vhdx, "VHDX", open_path<open_virtual_disk_image>, PackedFormat::unknown,
@@ -689,7 +697,8 @@ ImageFormat detect_image_format(const std::filesystem::path& file) {
             return image_format_of(disk);
         }
     }
-    if (has_extension(file, ".iso")) {
+    // A .gcm file is a GameCube disc and a .wud file is a Wii U disc, both as 2048-byte sectors.
+    if (has_extension(file, ".iso") || has_extension(file, ".gcm") || has_extension(file, ".wud")) {
         return ImageFormat::iso;
     }
     if (has_extension(file, ".toast")) {
