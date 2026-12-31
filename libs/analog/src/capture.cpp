@@ -152,13 +152,13 @@ public:
             return fail(ErrorCode::invalid_argument, "The frame is after the end of the capture");
         }
         prepare(out);
-        const u64 field_samples = u64{info_.width} * field_lines_;
+        const usize field_samples = usize{info_.width} * field_lines_;
         const f64 cycles = traits_of(info_.system).cycles_per_line;
         field_.resize(field_samples);
         for (u32 half = 0; half < 2; ++half) {
-            const u32 field = frames_[frame] + half;
+            const u32 field = first_field(frame) + half;
             const auto copy = [&](SampleFile& file, std::vector<f32>& picture) -> Result<void> {
-                if (auto done = file.read(field * field_samples, field_); !done) {
+                if (auto done = file.read(u64{field} * field_samples, field_); !done) {
                     return done;
                 }
                 for (u32 line = 0; line < field_lines_; ++line) {
@@ -190,7 +190,8 @@ public:
         if (frame >= info_.frames) {
             return fail(ErrorCode::invalid_argument, "The frame is after the end of the capture");
         }
-        return std::array<FieldCodes, 2>{fields_[frames_[frame]].codes, fields_[frames_[frame] + 1].codes};
+        const u32 field = first_field(frame);
+        return std::array<FieldCodes, 2>{fields_[field].codes, fields_[field + 1].codes};
     }
 
     /// See Capture::sound_position().
@@ -217,8 +218,8 @@ private:
     /// that has no partner is not in a frame.
     void find_frames() {
         const u64 field_samples = u64{info_.width} * field_lines_;
-        const u64 stored = std::min<u64>(video_.samples() / field_samples, fields_.size());
-        for (u64 i = 0; i + 1 < stored;) {
+        const auto stored = static_cast<usize>(std::min<u64>(video_.samples() / field_samples, fields_.size()));
+        for (usize i = 0; i + 1 < stored;) {
             if (fields_[i].first && !fields_[i + 1].first) {
                 frames_.push_back(static_cast<u32>(i));
                 i += 2;
@@ -235,9 +236,12 @@ private:
         }
     }
 
+    /// Gives the first field of a frame. The frame must be in the capture.
+    [[nodiscard]] u32 first_field(u64 frame) const noexcept { return frames_[static_cast<usize>(frame)]; }
+
     /// Gives the value of a list of field starts at the start of a frame. The frame after the last one gives the end.
     [[nodiscard]] u64 field_position(const std::vector<u64>& starts, u64 frame) const noexcept {
-        return frame < frames_.size() ? starts[frames_[frame]] : starts.back();
+        return frame < frames_.size() ? starts[first_field(frame)] : starts.back();
     }
 
     /// Adds the dropouts of a field to a frame.
@@ -453,7 +457,7 @@ public:
 
     /// See Capture::digital_span().
     ByteSpan digital_span(u64 frame) const noexcept override {
-        return frame < digital_.size() ? digital_[frame] : ByteSpan{};
+        return frame < digital_.size() ? digital_[static_cast<usize>(frame)] : ByteSpan{};
     }
 
 private:
@@ -502,10 +506,10 @@ private:
             if (!rows) {
                 return rows.error();
             }
-            digital_.resize(info_.frames);
+            digital_.resize(static_cast<usize>(info_.frames));
             for (const auto& row : rows.value()) {
                 if (row[0] < digital_.size()) {
-                    digital_[row[0]] = {row[1], row[2]};
+                    digital_[static_cast<usize>(row[0])] = {row[1], row[2]};
                 }
             }
         }

@@ -129,7 +129,7 @@ Result<VideoExportReport> VideoExport::execute(const JobControl& control) {
     // The pool is after the slots, so its threads stop before the slots go away.
     ThreadPool pool(threads);
     for (u64 i = 0; i < range.count; ++i) {
-        Slot& slot = slots[i % slots.size()];
+        Slot& slot = slots[static_cast<usize>(i % slots.size())];
         if (slot.report.valid()) {
             if (auto done = finish(slot); !done) {
                 return done.error();
@@ -141,7 +141,7 @@ Result<VideoExportReport> VideoExport::execute(const JobControl& control) {
         slot.report = pool.submit([&slot] { return slot.decoder->decode(slot.frame, slot.picture); });
     }
     for (u64 i = range.count; i < range.count + slots.size(); ++i) {
-        Slot& slot = slots[i % slots.size()];
+        Slot& slot = slots[static_cast<usize>(i % slots.size())];
         if (slot.report.valid()) {
             if (auto done = finish(slot); !done) {
                 return done.error();

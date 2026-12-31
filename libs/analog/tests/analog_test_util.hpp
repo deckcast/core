@@ -409,7 +409,7 @@ private:
 
     std::vector<u8> t_values_;
     u32 run_{3};  // The channel bits since the last edge, with the bit of the edge.
-    u64 frame_{0};
+    usize frame_{0};
     std::array<std::array<u8, 24>, 3> inputs_{};
     std::array<std::array<u8, 28>, 128> rows_{};
     std::array<u8, 32> last_{};

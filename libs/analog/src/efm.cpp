@@ -420,12 +420,12 @@ CircBlock CircDecoder::decode(const EfmFrame& frame) {
     }
 
     // The words of the first half go out now. The words of the second half wait for two frames.
-    auto& words = words_[frame_ % words_.size()];
+    auto& words = words_[static_cast<usize>(frame_ % words_.size())];
     for (usize i = 0; i < 24; ++i) {
         const u8 place = kOutputOrder[i];
         words[i] = {second[place], static_cast<u8>(good ? 0 : std::max<u8>(states[place], doubts > 0 ? u8{0} : u8{1}))};
     }
-    const auto& old = words_[(frame_ + 1) % words_.size()];
+    const auto& old = words_[static_cast<usize>((frame_ + 1) % words_.size())];
     CircBlock out;
     for (usize i = 0; i < 24; ++i) {
         const bool waits = kOutputOrder[i] >= 16;
@@ -547,7 +547,7 @@ void DigitalDecoder::emit(const PendingSection& pending) {
     }
     out.subcode = pending.subcode;
     for (usize i = 0; i < 96; ++i) {
-        out.q[i / 8] = static_cast<u8>((out.q[i / 8] << 1U) | (pending.subcode[i] >> 6U & 1U));
+        out.q[i / 8] = static_cast<u8>((out.q[i / 8] * 2U) | ((pending.subcode[i] >> 6U) & 1U));
     }
     out.position = decode_position(out.q);
     out.toc = decode_toc_entry(out.q);

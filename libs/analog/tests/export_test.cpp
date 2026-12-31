@@ -84,8 +84,8 @@ protected:
         std::vector<u32> out(usize{2} * kFrames);
         u64 bits = 0;
         for (const u8 value : values) {
-            if (bits / kFieldBits < out.size()) {
-                ++out[bits / kFieldBits];
+            if (const auto field = static_cast<usize>(bits / kFieldBits); field < out.size()) {
+                ++out[field];
             }
             bits += value;
         }
