@@ -19,6 +19,10 @@
 | `deckcast/formats/emu_bank.hpp` | E-mu E4 banks and Emulator X banks and samples: `EmuItemKind`, `emu_item_kind`, `read_emu_bank`, `emu_sample_info`, `decode_emu_sample`, `EmuSampleBank` and `open_emu_sample_bank` |
 | `deckcast/formats/sample_bank.hpp` | One interface for the sample banks of samplers: `SampleInfo`, `BankSample` and `SampleBank` |
 | `deckcast/formats/sp12.hpp` | E-mu SP-12 sound disks (D64 images): `Sp12Sound`, `Sp12Disk`, `sp12_stream`, `open_sp12_disk` and `has_sp12_disk` |
+| `deckcast/formats/akai_sample.hpp` | Akai sample files: `AkaiSampleFamily`, `AkaiSample`, `open_akai_sample` and `encode_akai_sample` |
+| `deckcast/formats/akai_text.hpp` | The characters of Akai names: `akai_text`, `akai_code` and `akai_ascii_name` |
+| `deckcast/formats/ensoniq_instrument.hpp` | Ensoniq EPS, EPS-16 Plus and ASR instruments: `EnsoniqInstrument`, `open_ensoniq_instrument`, `open_efe_instrument`, `EnsoniqSound` and `encode_ensoniq_instrument` |
+| `deckcast/formats/cmi_voice.hpp` | Fairlight CMI voices: `CmiVoice`, `is_cmi_voice`, `open_cmi_voice` and `encode_cmi_voice` |
 | `deckcast/formats/sysex.hpp` | MIDI System Exclusive files and E-mu preset dumps: `split_sysex`, `read_emu_presets`, `write_emu_preset` and `emu_product_name` |
 | `deckcast/formats/synth_sysex.hpp` | SysEx dumps of Yamaha, Roland, Korg and other makers, and the MIDI Sample Dump Standard: `SysexItem`, `read_sysex_items`, `sysex_maker_name`, `SdsSample`, `read_sds_samples` and `write_sds_sample` |
 | `deckcast/formats/os9_module.hpp` | OS-9/68000 memory modules for CD-i programs: `make_os9_program`, `make_os9_data_module`, `read_os9_module`, `os9_seal_module`, `os9_crc` and `os9_header_parity` |
@@ -178,12 +182,15 @@ The tests write banks with `tests/emu_bank_writer.hpp`: presets, a stereo sample
 
 ## Sample banks
 
-`SampleBank` is one interface for the banks of samplers and drum machines. `samples()` gives each sample with its number, its name and its facts (`SampleInfo`: the rate, the channels, the frames and the loop). `decode(index)` gives the sample as `PcmAudio`, as it is stored: the reader does not add a fade or make another change. `format_name()` names the format. A program uses the same calls for each format, for example for a preview or a WAV export.
+`SampleBank` is one interface for the banks of samplers and drum machines. `samples()` gives each sample with its number, its name and its facts (`SampleInfo`: the rate, the channels, the frames, the loop and the root key). `decode(index)` gives the sample as `PcmAudio`, as it is stored: the reader does not add a fade or make another change. `format_name()` names the format. A program uses the same calls for each format, for example for a preview or a WAV export.
 
 - `open_emu_sample_bank` gives an E4 bank or an Emulator X sample file as an `EmuSampleBank`. It lists the sample items ("E3S1" and "E5S1"). The presets and the sample links are not samples of the file, so it does not list them. `EmuSampleInfo` is the same type as `SampleInfo`.
 - `open_sp12_disk` gives an E-mu SP-12 disk as an `Sp12Disk` (see the next section).
 - `open_ensoniq_instrument` and `open_efe_instrument` give an Ensoniq EPS, EPS-16 Plus or ASR instrument as an `EnsoniqInstrument` (see "Ensoniq instruments").
 - `open_akai_sample` gives an Akai S900, S1000 or S3000 sample file as an `AkaiSample`, a bank of one sample (see "Akai samples").
+- `open_cmi_voice` gives a Fairlight CMI voice as a `CmiVoice`, a bank of one sample (see "Fairlight CMI voices").
+
+The `encode_*` functions of the samplers make files from mono `PcmAudio`. Mix the channels and change the rate before the call. All of them keep the loop.
 
 ## E-mu SP-12 disks
 
@@ -214,7 +221,10 @@ The instrument files of the Ensoniq EPS, EPS-16 Plus and ASR have no public desc
 - `open_ensoniq_instrument` refuses an instrument whose size is not inside the bytes, and an object that runs past the end of the instrument. `open_efe_instrument` also refuses an EFE file of another type.
 - An instrument that is too large for one disk is in parts on more disks. Each part is a file with the same name and type, and byte 22 of the directory entry gives the part number (1, 2, ...). The parts joined in sequence give the instrument. With `EnsoniqParts::allow_first_part`, `open_ensoniq_instrument` also opens only the first part (or the first parts): it gives the wavesamples whose data is fully in the bytes, and `complete()` is false. A real disk set (an EPS-16 Plus piano on 2 disks) gives 13 of 16 wavesamples from part 1 and all 16 from the joined parts.
 
-The tests write instruments and EFE files with `tests/ensoniq_instrument_writer.hpp`: looped and unlooped wavesamples, a wavesample without data, an end 1 sample past the data, the first part of a split instrument, the rate words, and damaged sizes. The benchmark is `BM_EnsoniqInstrumentOpenDecode` (one wavesample of 60000 samples).
+- The instrument object has a table with the place of each layer (from word 50) and of each wavesample (from word 68), in units of 8 words. A layer has the number of the wavesample for each key from 21 to 108, at words 24 to 111. The study checked these tables on 56 instruments.
+- `encode_ensoniq_instrument` makes an instrument with one layer from up to 127 sounds. Each sound has a key range. The settings that the study does not explain (envelopes, filters, output) have the most common values of new samples ("UNNAMED WS") on the disks. Up to 262 samples of silence follow the last sound, because the file has whole blocks. The instruments were not tested on a sampler.
+
+The tests write instruments and EFE files with `tests/ensoniq_instrument_writer.hpp`: looped and unlooped wavesamples, a wavesample without data, an end 1 sample past the data, the first part of a split instrument, the rate words, and damaged sizes. The benchmark is `BM_EnsoniqInstrumentOpenDecode` (one wavesample of 60000 samples) and `BM_EnsoniqInstrumentEncode` (8 sounds of 60000 samples).
 
 ## Akai samples
 
@@ -226,8 +236,22 @@ The sample files of the Akai S900, S950, S1000, S1100, S2000, S2800, S3000 and S
 - An S3000 sample (type F3h on an S3000 disk) has the same first 150 bytes, then 42 more header bytes. Its data starts at byte 192 (`AkaiSampleFamily::s3000`).
 - The loop starts at the end point minus the length and stops 1 sample before the end point. The study checked that the samples at the two ends of the loops agree.
 - `AkaiSample` gives the sample, mono, with all the stored samples, its rate and its loop. `root_key()` gives the root key. `open_akai_sample` refuses a file that is shorter than its header or its sample count, an S1000 file without the mark 3, and a rate of 0.
+- `encode_akai_sample` makes a sample file. The other header bytes have the values that the factory samples share. When a loop of an S1000 or S3000 sample ends on the last sample, the first sample of the loop follows it, because the loop must end before the last sample. The files were not tested on a sampler.
 
-The tests write S900, S1000 and S3000 samples with `tests/akai_sample_writer.hpp`: exact 12-bit and 16-bit values, loops, a one-shot sample and damaged files. The benchmarks are `BM_AkaiS900OpenDecode` and `BM_AkaiS1000OpenDecode` (60000 samples each).
+The tests write S900, S1000 and S3000 samples with `tests/akai_sample_writer.hpp`: exact 12-bit and 16-bit values, loops, a one-shot sample and damaged files. The benchmarks are `BM_AkaiS900OpenDecode` and `BM_AkaiS1000OpenDecode` (60000 samples each), and `BM_AkaiSampleEncode` for each family.
+
+## Fairlight CMI voices
+
+A voice file (.VC) of the Fairlight CMI Series I, II and IIx has 21888 bytes. The layout comes from a study of 1683 different voices on public disk images, which were compared with public WAV files of the same voices, and from the public "CMI Operation Manual". No program source was read. `fs::QdosVolume` gives the files of a disk.
+
+- Bytes 0 to 14FFh are the settings of the voice. Byte 83h is the mode. Mode 4 is a sampled or drawn voice of 128 segments. Mode 1 is a voice of 32 segments that the CMI makes from harmonics.
+- Bytes A0h to A7h are the name of the control file (.CO) of the voice, or spaces.
+- Byte 1332h is the first segment of the loop and byte 1333h the last one. Byte 133Bh is 1 when the loop is on.
+- Bytes 1500h to 54FFh are the waveform: 128 segments of 128 samples. A sample is one unsigned byte, and 80h is the centre.
+- The file has no sample rate. The manual says that a voice is in tune when one segment holds one cycle. The key A (110 Hz, MIDI key 45) then plays 14080 samples in a second. So the reader gives 14080 Hz and the root key 45.
+- `encode_cmi_voice` makes a voice of mode 4 from audio at 14080 Hz, with at most 16384 samples (1.16 seconds). A loop moves to whole segments. The other settings have the most common values of the study. The voices were not tested on a CMI.
+
+The tests check the waveform, the loops, the two modes, short audio and files that are not voices. The benchmarks are `BM_CmiVoiceOpenDecode` and `BM_CmiVoiceEncode`.
 
 ## MIDI SysEx files and E-mu presets
 

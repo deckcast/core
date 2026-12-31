@@ -3,9 +3,9 @@
 #pragma once
 
 /// @file
-/// A reader of the sample files of the Akai S900, S950, S1000, S1100, S2000, S2800, S3000 and S3200 samplers (roadmap
-/// of Dub, milestone 5, step 9). The layout comes from a black-box study of the public Akai factory library disks on
-/// the Internet Archive. No program source was read. The files come from an Akai floppy (fs/akai.hpp).
+/// A reader and a writer of the sample files of the Akai S900, S950, S1000, S1100, S2000, S2800, S3000 and S3200
+/// samplers (roadmap of Dub, milestone 5, step 9). The layout comes from a black-box study of the public Akai factory
+/// library disks on the Internet Archive. No program source was read. The files come from an Akai floppy (fs/akai.hpp).
 ///
 /// An S900 sample file has a header of 60 bytes, then the data in 12-bit values:
 /// - Bytes 0 to 9: the name in ASCII.
@@ -27,6 +27,8 @@
 /// at byte 192.
 ///
 /// All the values are least significant byte first.
+///
+/// The writer fills the other header bytes with the values that the samples of the factory disks share.
 
 #include <deckcast/base/result.hpp>
 #include <deckcast/base/types.hpp>
@@ -64,7 +66,7 @@ public:
     /// Gives the family.
     [[nodiscard]] AkaiSampleFamily family() const noexcept { return family_; }
     /// Gives the root key (MIDI key, 60 is C3).
-    [[nodiscard]] u8 root_key() const noexcept { return root_key_; }
+    [[nodiscard]] u8 root_key() const noexcept { return sample_.info.root_key; }
 
 private:
     /// Lets open_akai_sample fill the sample.
@@ -72,12 +74,20 @@ private:
 
     std::vector<u8> data_;                             ///< The bytes of the file.
     AkaiSampleFamily family_{AkaiSampleFamily::s900};  ///< The family.
-    u8 root_key_{60};                                  ///< The root key.
     BankSample sample_;                                ///< The bank facts.
 };
 
 /// Opens an Akai sample file of a family. It fails with parse for a file that is too short for its header or its
 /// sample count, or an S1000 or S3000 file that does not start with 3.
 [[nodiscard]] Result<AkaiSample> open_akai_sample(std::vector<u8> data, AkaiSampleFamily family);
+
+/// Makes an Akai sample file of mono audio. sample gives the name, the root key and the loop; the rate and the length
+/// come from the audio. The name gets capitals and only the characters that the sampler has (see akai_text.hpp), at
+/// most 10 for S900 and 12 for the others. S900 data has 12 bits and an even count of samples, so one sample of
+/// silence can follow the last one. When the loop of an S1000 or S3000 sample ends on the last frame, the first frame
+/// of the loop follows it, because the loops of these samplers end before the last sample. It fails with
+/// invalid_argument for audio that is not mono or has no frames, a rate above 65535 Hz, or a loop outside the audio.
+[[nodiscard]] Result<std::vector<u8>> encode_akai_sample(const PcmAudio& audio, const BankSample& sample,
+                                                         AkaiSampleFamily family);
 
 }  // namespace dc::formats

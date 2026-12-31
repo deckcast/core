@@ -32,6 +32,13 @@
 ///   byte its fraction; 1400h is 31250 Hz). The value 0100h is 44100 Hz and a value below 0100h is 48000 Hz. These
 ///   rates agree with the pitch of the tonal samples of the study and their root keys.
 ///
+/// - The instrument object holds tables of 2 words for each child. The high bytes of the two words are the place of the
+///   child in units of 8 words. The layers start at word 50 and the wavesamples, from number 1, at word 68.
+/// - A layer has the number of the wavesample of each key at words 24 to 111: keys 21 to 108.
+///
+/// The writer makes one layer. It fills the settings that it does not know (the envelopes, the filters and the output)
+/// with the values that most wavesamples with the name "UNNAMED WS" have, the name of a new sample.
+///
 /// The reader gives each wavesample that has sample data, from its sample start to its sample end, with its loop when
 /// its loop mode is not 0 and the loop start comes before the loop end. A WAV loop is always a forward loop. The values
 /// are as stored.
@@ -42,6 +49,7 @@
 
 #include <span>
 #include <string>
+#include <string_view>
 #include <vector>
 
 namespace dc::formats {
@@ -121,6 +129,28 @@ private:
 /// an instrument that spans more than one disk, joined in the order of their multi-file index, are a whole instrument.
 [[nodiscard]] Result<EnsoniqInstrument> open_ensoniq_instrument(std::vector<u8> data,
                                                                 EnsoniqParts parts = EnsoniqParts::whole_only);
+
+/// The lowest and the highest key of a layer.
+inline constexpr u8 kEnsoniqLowKey = 21;
+inline constexpr u8 kEnsoniqHighKey = 108;
+/// The most wavesamples of an instrument.
+inline constexpr usize kEnsoniqMaxWavesamples = 127;
+
+/// One sound of a new instrument.
+struct EnsoniqSound {
+    PcmAudio audio;                ///< The mono audio.
+    BankSample sample;             ///< The name, the root key and the loop. The rate and the length come from audio.
+    u8 low_key{kEnsoniqLowKey};    ///< The lowest key that plays the sound.
+    u8 high_key{kEnsoniqHighKey};  ///< The highest key that plays the sound.
+};
+
+/// Makes an instrument file with one layer from sounds. The file has whole blocks of 512 bytes, so up to 262 samples of
+/// silence follow the last sound. Names get capitals and at most 12 characters. When the key ranges of two sounds
+/// overlap, the later sound has the keys. It fails with invalid_argument for no sounds, more than
+/// kEnsoniqMaxWavesamples, audio that is not mono or has no frames, a rate below 2442 Hz, a loop outside the audio, a
+/// key range outside kEnsoniqLowKey to kEnsoniqHighKey, or more data than an instrument can hold.
+[[nodiscard]] Result<std::vector<u8>> encode_ensoniq_instrument(std::string_view name,
+                                                                std::span<const EnsoniqSound> sounds);
 
 /// Opens the instrument of an EFE file. It fails with parse when the file is not an EFE file of an instrument.
 [[nodiscard]] Result<EnsoniqInstrument> open_efe_instrument(std::span<const u8> file);

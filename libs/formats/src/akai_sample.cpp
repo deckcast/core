@@ -3,21 +3,35 @@
 
 #include "deckcast/formats/akai_sample.hpp"
 
+#include "sampler_encode.hpp"
+
 #include <deckcast/base/byte_order.hpp>
+#include <deckcast/formats/akai_text.hpp>
 
 #include <algorithm>
+#include <span>
 #include <string_view>
 
 namespace dc::formats {
 namespace {
 
-/// The characters of the S1000 code, from code 0.
-constexpr std::string_view kAkaiCode = "0123456789 ABCDEFGHIJKLMNOPQRSTUVWXYZ#+-.";
 /// The S1000 type byte of a sample.
 constexpr u8 kS1000SampleMark = 3;
+/// The loop modes of an S1000 sample that the writer uses: a loop that goes on in the release, and no loop.
+constexpr u8 kS1000LoopInRelease = 0;
+constexpr u8 kS1000NoLoop = 2;
+/// The time of an S1000 loop that plays until the key is released.
+constexpr u32 kS1000HoldLoop = 9999;
+/// The rate up to which the bandwidth byte of an S1000 sample is 0.
+constexpr u32 kS1000HalfRate = 22050;
+/// Byte 2Bh of each S900 sample, and the loop length of a sample without a loop.
+constexpr u8 kS900SampleMark = 'N';
+constexpr u32 kS900NoLoopLength = 2000;
 
 using endian::le16;
 using endian::le32;
+using endian::put_le16;
+using endian::put_le32;
 
 /// Removes the spaces at the end. An empty name gives "Sample".
 std::string trimmed(std::string name) {
@@ -39,11 +53,7 @@ std::string s900_name(const std::vector<u8>& d) {
 
 /// Gives the S1000 name: 12 codes of the Akai code at byte 3.
 std::string s1000_name(const std::vector<u8>& d) {
-    std::string name;
-    for (usize i = 3; i < 15; ++i) {
-        name += d[i] < kAkaiCode.size() ? kAkaiCode[d[i]] : '_';
-    }
-    return trimmed(name);
+    return trimmed(akai_text(std::span(d).subspan(3, kAkaiNameChars)));
 }
 
 /// Sets the loop of a sample from its end point (exclusive) and its length. A loop outside the data is left off.
@@ -126,7 +136,7 @@ Result<AkaiSample> open_akai_sample(std::vector<u8> data, AkaiSampleFamily famil
         s.sample_.name = s900_name(data);
         info.frames = n;
         info.sample_rate = le16(data, 0x14);
-        s.root_key_ = static_cast<u8>(std::min<u32>(127, le16(data, 0x16) / 16));
+        info.root_key = static_cast<u8>(std::min<u32>(127, le16(data, 0x16) / 16));
         const u8 mode = data[0x1A];
         if (mode == 'L' || mode == 'A') {
             set_loop(info, std::min<u64>(le32(data, 0x1C), n), le32(data, 0x24));
@@ -143,7 +153,7 @@ Result<AkaiSample> open_akai_sample(std::vector<u8> data, AkaiSampleFamily famil
         s.sample_.name = s1000_name(data);
         info.frames = n;
         info.sample_rate = le16(data, 138);
-        s.root_key_ = std::min<u8>(127, data[2]);
+        info.root_key = std::min<u8>(127, data[2]);
         if (data[16] > 0) {
             set_loop(info, le32(data, 38), le32(data, 44));
         }
@@ -153,6 +163,88 @@ Result<AkaiSample> open_akai_sample(std::vector<u8> data, AkaiSampleFamily famil
     }
     s.data_ = std::move(data);
     return s;
+}
+
+namespace {
+
+/// Makes the S900 file: the header, then pairs of 12-bit values.
+std::vector<u8> encode_s900(const PcmAudio& audio, const BankSample& sample) {
+    const usize n = (audio.frames() + 1) / 2 * 2;
+    const auto count = static_cast<u32>(n);
+    std::vector<u8> out(kS900SampleHeader + n * 3 / 2, 0);
+    const std::string name = akai_ascii_name(sample.name);
+    std::fill_n(out.begin(), kAkaiS900NameChars, u8{' '});
+    std::copy(name.begin(), name.end(), out.begin());
+    const auto& info = sample.info;
+    put_le32(&out[0x10], count);
+    put_le16(&out[0x14], audio.sample_rate);
+    put_le16(&out[0x16], info.root_key * 16U);
+    out[0x1A] = info.loop ? 'L' : 'O';
+    put_le32(&out[0x1C], info.loop ? static_cast<u32>(info.loop_end + 1) : count);
+    put_le32(&out[0x24],
+             info.loop ? static_cast<u32>(info.loop_end + 1 - info.loop_start) : std::min(count, kS900NoLoopLength));
+    out[0x2B] = kS900SampleMark;
+    u8* p = &out[kS900SampleHeader];
+    const usize half = n / 2;
+    for (usize i = 0; i < half; ++i) {
+        const auto first = static_cast<u32>(float_to_int(audio.samples[i], 12)) & 0xFFFU;
+        const f32 later = half + i < audio.samples.size() ? audio.samples[half + i] : 0.0F;
+        const auto second = static_cast<u32>(float_to_int(later, 12)) & 0xFFFU;
+        p[2 * i] = static_cast<u8>(((first & 15U) << 4U) | (second & 15U));
+        p[2 * i + 1] = static_cast<u8>(first >> 4U);
+        p[2 * half + i] = static_cast<u8>(second >> 4U);
+    }
+    return out;
+}
+
+/// Makes the S1000 or S3000 file: the header, then 16-bit values.
+std::vector<u8> encode_s1000(const PcmAudio& audio, const BankSample& sample, usize header) {
+    const auto& info = sample.info;
+    const usize frames = audio.frames();
+    const bool guard = info.loop && info.loop_end + 1 == frames;
+    const usize n = frames + (guard ? 1 : 0);
+    std::vector<u8> out(header + n * 2, 0);
+    out[0] = kS1000SampleMark;
+    out[1] = audio.sample_rate > kS1000HalfRate ? 1 : 0;
+    out[2] = info.root_key;
+    const auto name = akai_code(sample.name);
+    std::copy(name.begin(), name.end(), out.begin() + 3);
+    out[15] = 0x80;
+    out[16] = info.loop ? 1 : 0;
+    out[19] = info.loop ? kS1000LoopInRelease : kS1000NoLoop;
+    put_le32(&out[26], static_cast<u32>(n));
+    put_le32(&out[34], static_cast<u32>(n - 1));
+    if (info.loop) {
+        put_le32(&out[38], static_cast<u32>(info.loop_end + 1));
+        put_le32(&out[44], static_cast<u32>(info.loop_end + 1 - info.loop_start));
+        put_le16(&out[48], kS1000HoldLoop);
+    }
+    put_le16(&out[136], 0xFFFF);
+    put_le16(&out[138], audio.sample_rate);
+    u8* p = &out[header];
+    for (usize i = 0; i < frames; ++i) {
+        put_le16(p + 2 * i, static_cast<u16>(float_to_int(audio.samples[i], 16)));
+    }
+    if (guard) {
+        std::copy_n(p + 2 * info.loop_start, 2, p + 2 * frames);
+    }
+    return out;
+}
+
+}  // namespace
+
+/// Checks the audio, then makes the file of the family.
+Result<std::vector<u8>> encode_akai_sample(const PcmAudio& audio, const BankSample& sample, AkaiSampleFamily family) {
+    if (auto r = detail::check_sampler_audio(audio, sample.info); !r.ok()) {
+        return r.error();
+    }
+    if (audio.sample_rate > 0xFFFF) {
+        return fail(ErrorCode::invalid_argument, "An Akai sample has a rate of at most 65535 Hz");
+    }
+    if (family == AkaiSampleFamily::s900) {
+        return encode_s900(audio, sample);
+    }
+    return encode_s1000(audio, sample, family == AkaiSampleFamily::s3000 ? kS3000SampleHeader : kS1000SampleHeader);
 }
 
 }  // namespace dc::formats

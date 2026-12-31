@@ -3,7 +3,12 @@
 
 #include <deckcast/formats/ensoniq_instrument.hpp>
 
+#include "sampler_encode.hpp"
+
+#include <deckcast/base/byte_order.hpp>
+
 #include <algorithm>
+#include <array>
 #include <cstring>
 #include <string_view>
 
@@ -192,6 +197,7 @@ Result<EnsoniqInstrument> open_ensoniq_instrument(std::vector<u8> data, EnsoniqP
                 s.info.sample_rate = ensoniq_sample_rate(w.rate_word);
                 s.info.channels = 1;
                 s.info.frames = w.end - w.start + 1;
+                s.info.root_key = std::min<u8>(127, w.root_key);
                 const s64 loop_start = position(d, at + kLoopStartWord);
                 const s64 loop_end = position(d, at + kLoopEndWord);
                 if (w.loop_mode != 0 && loop_start >= 0 && loop_end >= 0) {
@@ -210,6 +216,202 @@ Result<EnsoniqInstrument> open_ensoniq_instrument(std::vector<u8> data, EnsoniqP
         at += size;
     }
     return inst;
+}
+
+namespace {
+
+/// The words of a layer object, and its first key word.
+constexpr u64 kLayerWords = 112;
+constexpr u64 kLayerKeysWord = 24;
+/// The words of the tables with the places of the layers and of the wavesamples (number 0 is not used).
+constexpr u64 kLayerTableWord = 50;
+constexpr u64 kWavesampleTableWord = 66;
+/// The words of a block of the disk, and the unit of an object size.
+constexpr u64 kBlockWords = 256;
+constexpr u64 kUnitWords = 8;
+/// The largest instrument: its size has 20 bits in units of 8 words.
+constexpr u64 kMaxInstrumentWords = 0xFFFFFULL * kUnitWords;
+/// The most samples of a sound: a position is a signed 32-bit value in steps of 1/512 sample, and the last sound can
+/// get the rest of a block.
+constexpr u64 kMaxSoundSamples = (u64{1} << 22U) - 2 * kBlockWords;
+/// The loop mode of a forward loop.
+constexpr u8 kLoopForward = 2;
+
+/// One word with a value that is not 0.
+struct WordValue {
+    u16 at;     ///< The word in the object.
+    u16 value;  ///< The value.
+};
+
+/// The words of the instrument object that all the instruments of the study share, and the masks of the layers that
+/// play for each position of the patch select buttons (words 22 to 25): layer 1 for each position.
+constexpr std::array<WordValue, 14> kInstrumentValues{{
+    {2, 0xCC80},
+    {3, 0xFFD0},
+    {4, 0xFFF8},
+    {18, 0x0100},
+    {19, 0x0100},
+    {22, 0x0100},
+    {23, 0x0100},
+    {24, 0x0100},
+    {25, 0x0100},
+    {26, 0xFF00},
+    {31, 0x2400},
+    {32, 0x6000},
+    {323, 0x1000},
+    {327, 0x5500},
+}};
+/// The words of a layer object with their usual values.
+constexpr std::array<WordValue, 4> kLayerValues{{{2, 0x0640}, {3, 0x0100}, {4, 0x0100}, {21, 0x7F00}}};
+/// Words 22 to 118 of a new wavesample: the high bytes.
+constexpr u64 kSettingsWord = 22;
+constexpr std::array<u8, 97> kWavesampleSettings{
+    0x0A, 0x64, 0x7F, 0x40, 0x5A, 0x64, 0x34, 0x50, 0x55, 0x28, 0x40, 0x50, 0x1E, 0x00, 0x80, 0x00, 0x00,  // 22
+    0x00, 0x00, 0x00, 0x40, 0x7F, 0x0A, 0x40, 0x7F, 0x40, 0x3C, 0x64, 0x34, 0x37, 0x55, 0x28, 0x32, 0x50,  // 39
+    0x1E, 0x00, 0x81, 0x00, 0x00, 0x00, 0x00, 0x00, 0x28, 0x28, 0x1E, 0x5A, 0x7F, 0x28, 0x5A, 0x7F, 0x28,  // 56
+    0x5A, 0x7F, 0x28, 0x5A, 0x7F, 0x1E, 0x01, 0xE0, 0x28, 0x00, 0x00, 0x00, 0x00, 0x00, 0x08, 0x00, 0x0D,  // 73
+    0x03, 0x00, 0x00, 0x03, 0x7F, 0x7F, 0x0A, 0x0A, 0x14, 0x14, 0x0D, 0x0D, 0x14, 0x00, 0x7F, 0x0D, 0x00,  // 90
+    0x7F, 0x7F, 0x7F, 0x03, 0x00, 0x00, 0x28, 0x00, 0x28, 0x0A, 0x00, 0x14,                                // 107
+};
+/// The other words of a wavesample with their usual values.
+constexpr std::array<WordValue, 3> kWavesampleValues{{{2, 0x0880}, {139, 0x0D00}, {141, 0x0600}}};
+
+/// Writes words into the bytes of an instrument.
+class WordWriter {
+public:
+    /// Makes an instrument of zeros.
+    explicit WordWriter(u64 words) : bytes_(static_cast<usize>(words * 2), 0) {}
+
+    /// Writes a word.
+    void put(u64 at, u32 value) noexcept { endian::put_be16(&bytes_[static_cast<usize>(at * 2)], value); }
+    /// Writes the high byte of a word.
+    void put_high(u64 at, u8 value) noexcept { bytes_[static_cast<usize>(at * 2)] = value; }
+    /// Writes a list of words of the object at a word.
+    void put_values(u64 object, std::span<const WordValue> values) noexcept {
+        for (const auto& v : values) {
+            put(object + v.at, v.value);
+        }
+    }
+    /// Writes the start of an object: its size and its name.
+    void put_object(u64 at, u64 words, std::string_view name) {
+        const u64 units = words / kUnitWords;
+        put_high(at, static_cast<u8>(units));
+        put(at + 1, static_cast<u32>((units >> 8U) << 4U));
+        for (u64 i = 0; i < kNameChars; ++i) {
+            char c = i < name.size() ? name[static_cast<usize>(i)] : ' ';
+            c = c >= 'a' && c <= 'z' ? static_cast<char>(c - 'a' + 'A') : c;
+            put_high(at + kNameWord + i, c >= 0x20 && c < 0x7F ? static_cast<u8>(c) : u8{' '});
+        }
+    }
+    /// Writes a sample position into the high bytes of 4 words.
+    void put_position(u64 at, u64 sample) noexcept {
+        const u64 v = sample * 512;
+        for (u64 i = 0; i < 4; ++i) {
+            put_high(at + i, static_cast<u8>(v >> (24 - 8 * i)));
+        }
+    }
+    /// Writes the place of an object into entry index of a table.
+    void put_place(u64 table, u64 index, u64 object) noexcept {
+        const u64 units = object / kUnitWords;
+        put_high(table + 2 * index, static_cast<u8>(units >> 8U));
+        put_high(table + 2 * index + 1, static_cast<u8>(units));
+    }
+    /// Gives the bytes.
+    [[nodiscard]] std::vector<u8> take() noexcept { return std::move(bytes_); }
+
+private:
+    std::vector<u8> bytes_;
+};
+
+/// Rounds a count up to a multiple of unit.
+constexpr u64 round_up(u64 value, u64 unit) noexcept {
+    return (value + unit - 1) / unit * unit;
+}
+
+/// Gives the words of the object of a sound.
+u64 sound_words(const EnsoniqSound& s) noexcept {
+    return round_up(kWavesampleWords + s.audio.frames(), kUnitWords);
+}
+
+/// Checks the audio and the keys of a sound.
+Result<void> check_sound(const EnsoniqSound& s) {
+    if (auto r = detail::check_sampler_audio(s.audio, s.sample.info); !r.ok()) {
+        return r;
+    }
+    if (kRateClock / s.audio.sample_rate > 0xFFFF) {
+        return fail(ErrorCode::invalid_argument, "The sample rate is too low for an Ensoniq sampler");
+    }
+    if (s.audio.frames() > kMaxSoundSamples) {
+        return fail(ErrorCode::invalid_argument, "The sample is too long for an Ensoniq sampler");
+    }
+    if (s.low_key < kEnsoniqLowKey || s.high_key > kEnsoniqHighKey || s.low_key > s.high_key) {
+        return fail(ErrorCode::invalid_argument, "The keys of a sound are outside the Ensoniq key range");
+    }
+    return {};
+}
+
+/// Writes the wavesample object of a sound at a word.
+void put_wavesample(WordWriter& out, u64 at, u64 words, const EnsoniqSound& s) {
+    const auto& info = s.sample.info;
+    out.put_object(at, words, s.sample.name);
+    out.put_values(at, kWavesampleValues);
+    for (usize i = 0; i < kWavesampleSettings.size(); ++i) {
+        out.put_high(at + kSettingsWord + i, kWavesampleSettings[i]);
+    }
+    const u64 frames = s.audio.frames();
+    // The last sound gets the rest of the last block. Its end is then the end of the silence.
+    const u64 room = words - kWavesampleWords;
+    const u64 end = room - frames > kEndSlack - 1 ? room - 1 : frames - 1;
+    out.put_high(at + kRootKeyWord, info.root_key);
+    out.put_high(at + kLoopModeWord, info.loop ? kLoopForward : u8{0});
+    out.put_position(at + kStartWord, 0);
+    out.put_position(at + kEndWord, end);
+    out.put_position(at + kLoopStartWord, info.loop ? info.loop_start : 0);
+    out.put_position(at + kLoopEndWord, info.loop ? info.loop_end : end);
+    out.put(at + kRateWord, static_cast<u32>((kRateClock + s.audio.sample_rate / 2) / s.audio.sample_rate));
+    out.put_high(at + kLowKeyWord, s.low_key);
+    out.put_high(at + kHighKeyWord, s.high_key);
+    for (u64 i = 0; i < frames; ++i) {
+        out.put(at + kWavesampleWords + i, static_cast<u16>(float_to_int(s.audio.samples[static_cast<usize>(i)], 16)));
+    }
+}
+
+}  // namespace
+
+/// Puts the instrument object, one layer and the wavesamples one after the other.
+Result<std::vector<u8>> encode_ensoniq_instrument(std::string_view name, std::span<const EnsoniqSound> sounds) {
+    if (sounds.empty() || sounds.size() > kEnsoniqMaxWavesamples) {
+        return fail(ErrorCode::invalid_argument, "An Ensoniq instrument has 1 to 127 samples");
+    }
+    u64 used = kInstrumentWords + kLayerWords;
+    for (const auto& s : sounds) {
+        if (auto r = check_sound(s); !r.ok()) {
+            return r.error();
+        }
+        used += sound_words(s);
+    }
+    const u64 total = round_up(used, kBlockWords);
+    if (total > kMaxInstrumentWords) {
+        return fail(ErrorCode::invalid_argument, "The samples are too large for one Ensoniq instrument");
+    }
+    WordWriter out(total);
+    out.put_object(0, total, name);
+    out.put_values(0, kInstrumentValues);
+    out.put_place(kLayerTableWord, 0, kInstrumentWords);
+    out.put_object(kInstrumentWords, kLayerWords, "UNNAMEDLAYER");
+    out.put_values(kInstrumentWords, kLayerValues);
+    u64 at = kInstrumentWords + kLayerWords;
+    for (usize i = 0; i < sounds.size(); ++i) {
+        const auto& s = sounds[i];
+        const u64 words = i + 1 == sounds.size() ? total - at : sound_words(s);
+        out.put_place(kWavesampleTableWord, i + 1, at);
+        for (u64 key = s.low_key; key <= s.high_key; ++key) {
+            out.put_high(kInstrumentWords + kLayerKeysWord + key - kEnsoniqLowKey, static_cast<u8>(i + 1));
+        }
+        put_wavesample(out, at, words, s);
+        at += words;
+    }
+    return out.take();
 }
 
 /// Reads the EFE file and asks for the instrument type.

@@ -5,6 +5,7 @@
 
 #include <gtest/gtest.h>
 
+#include <algorithm>
 #include <vector>
 
 #include "ensoniq_instrument_writer.hpp"
@@ -141,6 +142,94 @@ TEST(EnsoniqInstrument, RefusesDamagedFiles) {
     data = test_instrument();
     put_object_size(data, 328, 0);
     EXPECT_FALSE(open_ensoniq_instrument(data).ok());
+}
+
+/// Gives a sound of n samples with a ramp from value.
+EnsoniqSound test_sound(const std::string& name, usize n, s32 value, u8 low, u8 high) {
+    EnsoniqSound s;
+    s.audio.sample_rate = 31250;
+    s.audio.channels = 1;
+    for (usize i = 0; i < n; ++i) {
+        s.audio.samples.push_back(int_to_float(value + static_cast<s32>(i), 16));
+    }
+    s.sample.name = name;
+    s.sample.info.root_key = low;
+    s.low_key = low;
+    s.high_key = high;
+    return s;
+}
+
+/// The reader gives back the names, the keys, the loop and the values of the sounds of a new instrument.
+TEST(EnsoniqInstrument, WritesAnInstrumentThatTheReaderOpens) {
+    std::vector<EnsoniqSound> sounds{test_sound("kick", 1003, -500, 36, 47), test_sound("SNARE", 777, 2000, 48, 60)};
+    sounds[0].sample.info.loop = true;
+    sounds[0].sample.info.loop_start = 100;
+    sounds[0].sample.info.loop_end = 899;
+    auto file = encode_ensoniq_instrument("My Drums", sounds);
+    ASSERT_TRUE(file.ok()) << file.error().message;
+    const auto& bytes = file.value();
+    EXPECT_EQ(bytes.size() % 512, 0U);
+    auto in = open_ensoniq_instrument(bytes);
+    ASSERT_TRUE(in.ok()) << in.error().message;
+    EXPECT_EQ(in.value().name(), "MY DRUMS");
+    const auto samples = in.value().samples();
+    ASSERT_EQ(samples.size(), 2U);
+    EXPECT_EQ(samples[0].name, "KICK");
+    EXPECT_EQ(samples[0].info.sample_rate, 31250U);
+    EXPECT_EQ(samples[0].info.frames, 1003U);
+    EXPECT_EQ(samples[0].info.root_key, 36);
+    EXPECT_TRUE(samples[0].info.loop);
+    EXPECT_EQ(samples[0].info.loop_start, 100U);
+    EXPECT_EQ(samples[0].info.loop_end, 899U);
+    EXPECT_FALSE(samples[1].info.loop);
+    EXPECT_EQ(in.value().wavesamples()[1].low_key, 48);
+    EXPECT_EQ(in.value().wavesamples()[1].high_key, 60);
+    EXPECT_EQ(in.value().decode(0).value().samples, sounds[0].audio.samples);
+    // The last sound can have silence after it, to the end of the block.
+    auto last = in.value().decode(1).value().samples;
+    ASSERT_GE(last.size(), 777U);
+    EXPECT_LE(last.size(), 777U + 262U);
+    EXPECT_TRUE(std::all_of(last.begin() + 777, last.end(), [](f32 v) { return v == 0.0F; }));
+    last.resize(777);
+    EXPECT_EQ(last, sounds[1].audio.samples);
+}
+
+/// The tables of a new instrument lead to its layer and its wavesamples, and the layer has the number of the
+/// wavesample of each key.
+TEST(EnsoniqInstrument, WritesThePlacesAndTheKeys) {
+    const std::vector<EnsoniqSound> sounds{test_sound("A", 8, 0, 21, 59), test_sound("B", 3000, 0, 60, 108)};
+    auto file = encode_ensoniq_instrument("KEYS", sounds);
+    ASSERT_TRUE(file.ok());
+    const auto& b = file.value();
+    /// Gives the word that entry index of a table leads to.
+    const auto place = [&b](usize table, usize index) {
+        const usize at = (table + 2 * index) * 2;
+        return usize{b[at] * 256U + b[at + 2]} * 8;
+    };
+    EXPECT_EQ(place(50, 0), 328U);
+    EXPECT_EQ(place(66, 1), 440U);
+    EXPECT_EQ(place(66, 2), 440U + 152U);
+    EXPECT_EQ(place(66, 3), 0U);
+    for (usize key = 21; key <= 108; ++key) {
+        EXPECT_EQ(b[(328 + 24 + key - 21) * 2], key < 60 ? 1 : 2) << key;
+    }
+}
+
+/// No sounds, too many sounds, stereo audio, bad keys and a rate that is too low are refused.
+TEST(EnsoniqInstrument, RefusesSoundsThatDoNotFit) {
+    EXPECT_FALSE(encode_ensoniq_instrument("A", {}).ok());
+    EXPECT_TRUE(encode_ensoniq_instrument("A", std::vector<EnsoniqSound>(127, test_sound("A", 8, 0, 60, 60))).ok());
+    EXPECT_FALSE(encode_ensoniq_instrument("A", std::vector<EnsoniqSound>(128, test_sound("A", 8, 0, 60, 60))).ok());
+    auto sound = test_sound("A", 100, 0, 60, 50);
+    EXPECT_FALSE(encode_ensoniq_instrument("A", {&sound, 1}).ok());
+    sound = test_sound("A", 100, 0, 10, 50);
+    EXPECT_FALSE(encode_ensoniq_instrument("A", {&sound, 1}).ok());
+    sound = test_sound("A", 100, 0, 60, 60);
+    sound.audio.sample_rate = 2000;
+    EXPECT_FALSE(encode_ensoniq_instrument("A", {&sound, 1}).ok());
+    sound = test_sound("A", 100, 0, 60, 60);
+    sound.audio.channels = 2;
+    EXPECT_FALSE(encode_ensoniq_instrument("A", {&sound, 1}).ok());
 }
 
 }  // namespace
