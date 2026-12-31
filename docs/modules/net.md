@@ -15,6 +15,7 @@ The build option `DC_WITH_NET` is ON by default. Set it to OFF to build core wit
 | `deckcast/net/discogs.hpp` | `DiscogsClient`, `parse_discogs_release` and `discogs_clean_name` |
 | `deckcast/net/lyrics.hpp` | `LrclibClient`, `Lyrics`, `LyricLine`, `LyricWord` and `parse_lrc` |
 | `deckcast/net/websocket.hpp` | `WebSocket`, `WebSocketOptions` and `connect_websocket` |
+| `deckcast/net/datagram_socket.hpp` | `DatagramSocket`, `Endpoint`, `LocalInterface`, `local_interfaces`, `outgoing_address`, `ipv4_text` and `parse_ipv4`: UDP messages on the local network |
 | `deckcast/net/local_service.hpp` | `LocalAnnouncer`, `find_local_services`, `LocalService`, `LocalNetwork` and `local_address` |
 
 These functions are not for the audio thread, because they wait for the network. Use them on a worker thread.
