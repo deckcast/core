@@ -272,6 +272,37 @@ void BM_DecodeFile(benchmark::State& state) {
 }
 BENCHMARK(BM_DecodeFile)->Unit(benchmark::kMillisecond);
 
+/// Decodes 4 million samples of a FLAC file with one channel, as a raw capture has. The argument is the number of
+/// threads.
+void BM_DecodeFlac(benchmark::State& state) {
+    const auto path = std::filesystem::temp_directory_path() / "dc_media_bench_capture.flac";
+    dc::formats::PcmAudio audio;
+    audio.sample_rate = 40000;
+    audio.channels = 1;
+    dc::u32 noise = 1;
+    for (usize i = 0; i < 4'000'000; ++i) {
+        noise = noise * 1664525U + 1013904223U;
+        const auto dither = static_cast<f32>(noise >> 16U) / 65536.0F - 0.5F;
+        audio.samples.push_back(0.5F * std::sin(1.3F * static_cast<f32>(i % 10'000)) + 0.01F * dither);
+    }
+    dc::media::EncoderOptions options;
+    options.codec = dc::media::Codec::flac;
+    if (!dc::media::encode_file(path, audio, options).ok()) {
+        state.SkipWithError("Cannot write the file");
+        return;
+    }
+    dc::media::DecoderOptions threads;
+    threads.threads = static_cast<usize>(state.range(0));
+    for (auto _ : state) {
+        auto decoder = dc::media::Decoder::open(path, threads);
+        benchmark::DoNotOptimize(decode_all(*decoder.value()));
+    }
+    std::error_code ec;
+    std::filesystem::remove(path, ec);
+    state.SetItemsProcessed(state.iterations() * static_cast<dc::s64>(audio.samples.size()));
+}
+BENCHMARK(BM_DecodeFlac)->Arg(1)->Arg(4)->Unit(benchmark::kMillisecond)->UseRealTime();
+
 /// Opens and decodes 10 s of WAV from bytes in memory, as a deck does for a track from a removable
 /// drive. It must not be slower than BM_DecodeFile.
 void BM_DecodeMemory(benchmark::State& state) {

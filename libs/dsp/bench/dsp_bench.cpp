@@ -201,6 +201,17 @@ void BM_RealFftMagnitudes(benchmark::State& state) {
 }
 BENCHMARK(BM_RealFftMagnitudes)->Arg(1920)->Arg(8000);
 
+/// Measures an inverse complex FFT. The argument is the size.
+void BM_ComplexInverseFft(benchmark::State& state) {
+    auto fft = dc::dsp::ComplexInverseFft::create(static_cast<usize>(state.range(0)));
+    fft.value().bins()[1] = {1.0F, 0.5F};
+    for (auto _ : state) {
+        benchmark::DoNotOptimize(fft.value().inverse().data());
+    }
+    state.SetItemsProcessed(state.iterations() * state.range(0));
+}
+BENCHMARK(BM_ComplexInverseFft)->Arg(256)->Arg(4096);
+
 /// Measures a stereo compressor on a block of the size of the argument.
 void BM_Compressor(benchmark::State& state) {
     auto audio = make_audio(frames_of(state));

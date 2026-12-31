@@ -4,12 +4,20 @@
 #include <deckcast/analog/colour.hpp>
 #include <deckcast/analog/disc_codes.hpp>
 #include <deckcast/analog/efm.hpp>
+#include <deckcast/analog/rf_decode.hpp>
+#include <deckcast/base/cpu.hpp>
 
 #include <benchmark/benchmark.h>
 
 #include <memory>
+#include <span>
+#include <vector>
 
 #include "analog_test_util.hpp"
+#include "rf/bit_detector.hpp"
+#include "rf/kernels.hpp"
+#include "rf/rf_demodulator.hpp"
+#include "rf_test_util.hpp"
 
 namespace dc::analog {
 namespace {
@@ -117,6 +125,99 @@ void BM_ReadBiphaseCode(benchmark::State& state) {
     }
 }
 BENCHMARK(BM_ReadBiphaseCode);
+
+/// Gives a capture of 0.1 s with a digital track.
+const std::vector<f32>& capture_samples() {
+    static const std::vector<f32> samples = [] {
+        test::EfmWriter writer;
+        std::array<u8, 2352> data{};
+        for (u32 i = 0; i < 9; ++i) {
+            writer.add_section(data, test::make_q(0, 1, 1, 1, i, 150 + i));
+        }
+        test::RfOptions options;
+        options.seconds = 0.1;
+        options.digital = writer.t_values();
+        options.picture = [](f64, f64 x) { return 0.8 * x; };
+        return test::make_disc_capture(options);
+    }();
+    return samples;
+}
+
+/// Measures the demodulation of 64 blocks (11 ms of a capture) with one thread. The counter "speed" is 1 for the speed
+/// of a player.
+void BM_DemodulateDisc(benchmark::State& state) {
+    using detail::BlockShape;
+    constexpr usize kNet = 64 * BlockShape::net;
+    const std::span<const f32> samples = std::span(capture_samples()).first(kNet + 2 * BlockShape::guard);
+    const auto demodulator = detail::RfDemodulator::create();
+    const detail::RfFilters filters(detail::disc_standard(VideoSystem::ntsc), test::kRfRate, 0.1);
+    detail::RfChunk chunk;
+    for (auto _ : state) {
+        demodulator.value()->run(samples, 0, filters, chunk);
+        benchmark::DoNotOptimize(chunk.video.data());
+    }
+    state.counters["speed"] =
+        benchmark::Counter(static_cast<f64>(state.iterations()) * kNet / test::kRfRate, benchmark::Counter::kIsRate);
+}
+BENCHMARK(BM_DemodulateDisc)->Unit(benchmark::kMillisecond);
+
+/// Measures the angles of a block for each version of the kernels. The argument is the CpuLevel.
+void BM_PhaseSteps(benchmark::State& state) {
+    const auto level = static_cast<CpuLevel>(state.range(0));
+    if (level > cpu_level()) {
+        state.SkipWithMessage("The processor does not have these instructions");
+        return;
+    }
+    const std::vector<f32> in(2 * 4096, 0.7F);
+    const std::array<f32, 2> turn{1.0F, 0.0F};
+    std::vector<f32> out(4096);
+    for (auto _ : state) {
+        detail::kernels(level).phase_steps(in.data(), turn.data(), 1.0F, out.data(), out.size());
+        benchmark::DoNotOptimize(out.data());
+    }
+    state.SetItemsProcessed(state.iterations() * 4096);
+}
+BENCHMARK(BM_PhaseSteps)->Arg(0)->Arg(1)->Arg(2);
+
+/// Measures the search for the bits of the digital track.
+void BM_DetectBits(benchmark::State& state) {
+    std::vector<f32> samples;
+    std::minstd_rand random(2);
+    for (f32 level = 1.0F; samples.size() < 100'000; level = -level) {
+        samples.insert(samples.end(), 3 + random() % 9, level + static_cast<f32>(random() % 100) * 0.004F - 0.2F);
+    }
+    detail::BitDetector detector;
+    for (auto _ : state) {
+        for (const f32 sample : samples) {
+            if (detector.push(sample)) {
+                benchmark::DoNotOptimize(detector.bits());
+            }
+        }
+    }
+    state.SetItemsProcessed(state.iterations() * static_cast<s64>(samples.size()));
+}
+BENCHMARK(BM_DetectBits)->Unit(benchmark::kMicrosecond);
+
+/// Measures the full decode of 0.1 s, with the two short tests before it. The argument is the number of threads.
+void BM_DecodeDisc(benchmark::State& state) {
+    const test::ScratchFolder folder;
+    test::write_rf_file(folder / "disc.s16", capture_samples());
+    const auto source = open_rf_source(folder / "disc.s16");
+    RfDecodeOptions options;
+    options.threads = static_cast<usize>(state.range(0));
+    options.overwrite = true;
+    f64 seconds = 0.0;
+    for (auto _ : state) {
+        const auto report = RfDecode(*source.value(), folder / "disc", options).run();
+        if (!report) {
+            state.SkipWithError(report.error().message.c_str());
+            break;
+        }
+        seconds += report.value().seconds;
+    }
+    state.counters["speed"] = benchmark::Counter(seconds, benchmark::Counter::kIsRate);
+}
+BENCHMARK(BM_DecodeDisc)->Arg(1)->Arg(4)->Unit(benchmark::kMillisecond)->UseRealTime();
 
 }  // namespace
 }  // namespace dc::analog

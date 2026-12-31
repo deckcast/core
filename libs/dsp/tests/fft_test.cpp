@@ -136,4 +136,38 @@ TEST(Fft, NoAllocationAndSizeChecks) {
     EXPECT_NEAR(back[10], x[10], 1e-5);
 }
 
+/// The inverse complex FFT gives a complex tone for one bin, also for a negative frequency.
+TEST(ComplexInverseFftTest, MakesTones) {
+    for (const usize n : {usize{16}, usize{256}, usize{4096}}) {
+        auto fft = dc::dsp::ComplexInverseFft::create(n);
+        ASSERT_TRUE(fft.ok());
+        const auto bins = fft.value().bins();
+        ASSERT_EQ(bins.size(), n);
+        bins[3] = {0.0F, 2.0F};
+        bins[n - 5] = {1.0F, 0.0F};
+        const auto out = fft.value().inverse();
+        ASSERT_EQ(out.size(), n);
+        for (usize i = 0; i < n; ++i) {
+            const f64 turn = 2.0 * std::numbers::pi * static_cast<f64>(i) / static_cast<f64>(n);
+            const std::complex<f64> expected =
+                std::polar(2.0, 3.0 * turn + std::numbers::pi / 2.0) + std::polar(1.0, -5.0 * turn);
+            ASSERT_NEAR(out[i].real(), expected.real(), 2e-5) << n << " " << i;
+            ASSERT_NEAR(out[i].imag(), expected.imag(), 2e-5) << n << " " << i;
+        }
+    }
+}
+
+/// The inverse complex FFT refuses sizes that PFFFT does not have, and does not allocate.
+TEST(ComplexInverseFftTest, SizesAndAllocation) {
+    EXPECT_FALSE(dc::dsp::ComplexInverseFft::create(0).ok());
+    EXPECT_FALSE(dc::dsp::ComplexInverseFft::create(100).ok());
+    auto fft = dc::dsp::ComplexInverseFft::create(256);
+    ASSERT_TRUE(fft.ok());
+    dc::dsp::ComplexInverseFft moved = std::move(fft).value();
+    const dc::testing::AllocGuard guard;
+    moved.bins()[0] = {1.0F, 0.0F};
+    EXPECT_EQ(moved.inverse()[100].real(), 1.0F);
+    EXPECT_EQ(guard.count(), 0U);
+}
+
 }  // namespace

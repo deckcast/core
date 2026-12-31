@@ -12,6 +12,7 @@
 #include <string>
 
 #include "ffmpeg.hpp"
+#include "frame_decoder.hpp"
 
 namespace dc::media {
 
@@ -73,7 +74,7 @@ struct MemoryInput {
 struct Decoder::Impl {
     std::unique_ptr<MemoryInput> memory;  // Declared before format, so that it is freed after format.
     InputPtr format;
-    CodecPtr codec;
+    std::unique_ptr<FrameDecoder> codec;
     SwrPtr swr;
     FramePtr frame{av_frame_alloc()};
     PacketPtr packet{av_packet_alloc()};
@@ -177,7 +178,7 @@ struct Decoder::Impl {
                 resampler_flushed = true;
                 continue;
             }
-            int rc = avcodec_receive_frame(codec.get(), frame.get());
+            int rc = codec->receive(frame.get());
             if (rc == 0) {
                 auto prepared = prepare_resampler(*frame);
                 if (!prepared) {
@@ -216,15 +217,12 @@ struct Decoder::Impl {
             rc = av_read_frame(format.get(), packet.get());
             if (rc == AVERROR_EOF) {
                 packets_done = true;
-                rc = avcodec_send_packet(codec.get(), nullptr);
+                rc = codec->send(nullptr);
             } else if (rc < 0) {
                 return av_fail(rc, "Cannot read the file");
             } else {
                 if (packet->stream_index == stream_index) {
-                    rc = avcodec_send_packet(codec.get(), packet.get());
-                    if (rc == AVERROR_INVALIDDATA) {
-                        rc = 0;  // Skip a damaged packet, as players do.
-                    }
+                    rc = codec->send(packet.get());
                 }
                 av_packet_unref(packet.get());
             }
@@ -311,18 +309,12 @@ Result<std::unique_ptr<Decoder>> Decoder::finish_open(std::unique_ptr<Impl> impl
     }
     impl->stream_index = rc;
     AVStream* stream = impl->format->streams[rc];
-    impl->codec.reset(avcodec_alloc_context3(codec));
-    if (!impl->codec) {
-        return fail(ErrorCode::internal, "Out of memory for the FFmpeg decoder");
+    auto frames = FrameDecoder::create(*codec, *stream, options.threads);
+    if (!frames) {
+        return fail(frames.error().code, frames.error().message + " for " + url);
     }
-    rc = avcodec_parameters_to_context(impl->codec.get(), stream->codecpar);
-    if (rc >= 0) {
-        impl->codec->pkt_timebase = stream->time_base;
-        rc = avcodec_open2(impl->codec.get(), codec, nullptr);
-    }
-    if (rc < 0) {
-        return av_fail(rc, "Cannot open the decoder for " + url);
-    }
+    impl->codec = std::move(frames).value();
+    const AVCodecContext& context = impl->codec->context();
     // Discard the other streams, for example cover art.
     for (unsigned i = 0; i < impl->format->nb_streams; ++i) {
         if (static_cast<int>(i) != impl->stream_index) {
@@ -333,12 +325,12 @@ Result<std::unique_ptr<Decoder>> Decoder::finish_open(std::unique_ptr<Impl> impl
     MediaInfo& info = impl->info;
     info.container = impl->format->iformat->name;
     info.codec = avcodec_get_name(stream->codecpar->codec_id);
-    info.sample_rate = static_cast<u32>(impl->codec->sample_rate);
-    info.channels = static_cast<u16>(impl->codec->ch_layout.nb_channels);
-    if (impl->codec->ch_layout.order == AV_CHANNEL_ORDER_NATIVE) {
-        info.channel_mask = impl->codec->ch_layout.u.mask;
+    info.sample_rate = static_cast<u32>(context.sample_rate);
+    info.channels = static_cast<u16>(context.ch_layout.nb_channels);
+    if (context.ch_layout.order == AV_CHANNEL_ORDER_NATIVE) {
+        info.channel_mask = context.ch_layout.u.mask;
     }
-    info.bit_rate = impl->codec->bit_rate > 0 ? impl->codec->bit_rate : impl->format->bit_rate;
+    info.bit_rate = context.bit_rate > 0 ? context.bit_rate : impl->format->bit_rate;
     if (stream->duration != AV_NOPTS_VALUE) {
         info.duration_s = static_cast<f64>(stream->duration) * av_q2d(stream->time_base);
     } else if (impl->format->duration != AV_NOPTS_VALUE) {
@@ -362,8 +354,8 @@ Result<std::unique_ptr<Decoder>> Decoder::finish_open(std::unique_ptr<Impl> impl
             return fail(ErrorCode::invalid_argument, "The channel mask is not valid");
         }
         impl->out_channels = static_cast<u16>(impl->out_layout.nb_channels);
-    } else if (impl->out_channels == info.channels && impl->codec->ch_layout.order != AV_CHANNEL_ORDER_UNSPEC) {
-        av_channel_layout_copy(&impl->out_layout, &impl->codec->ch_layout);
+    } else if (impl->out_channels == info.channels && context.ch_layout.order != AV_CHANNEL_ORDER_UNSPEC) {
+        av_channel_layout_copy(&impl->out_layout, &context.ch_layout);
     } else {
         av_channel_layout_default(&impl->out_layout, impl->out_channels);
     }
@@ -427,9 +419,18 @@ Result<void> Decoder::seek(s64 frame) {
         rc = avformat_seek_file(s.format.get(), s.stream_index, INT64_MIN, ts, ts, 0);
     }
     if (rc < 0) {
+        // FFmpeg cannot find the last frames of some FLAC files. Start some seconds earlier, or at the start of the
+        // file. The decoder drops the samples before the target.
+        const s64 earlier = ts - av_rescale_q(5, AVRational{1, 1}, st->time_base);
+        rc = earlier > start ? av_seek_frame(s.format.get(), s.stream_index, earlier, AVSEEK_FLAG_BACKWARD) : rc;
+        if (rc < 0) {
+            rc = av_seek_frame(s.format.get(), s.stream_index, start, AVSEEK_FLAG_BACKWARD);
+        }
+    }
+    if (rc < 0) {
         return av_fail(rc, "Cannot seek");
     }
-    avcodec_flush_buffers(s.codec.get());
+    s.codec->flush();
     s.swr.reset();  // The resampler holds samples from before the seek.
     s.pending.clear();
     s.pending_offset = 0;

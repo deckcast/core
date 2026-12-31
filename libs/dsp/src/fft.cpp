@@ -162,6 +162,63 @@ void RealFft::magnitudes(std::span<const f32> input, std::span<f32> output) noex
     }
 }
 
+/// The PFFFT setup and the buffers of a complex FFT.
+struct ComplexInverseFft::State {
+    PFFFT_Setup* setup{nullptr};
+    usize size{0};
+    AlignedFloats in;
+    AlignedFloats out;
+    AlignedFloats work;
+
+    /// Releases the setup.
+    ~State() {
+        if (setup != nullptr) {
+            pffft_destroy_setup(setup);
+        }
+    }
+};
+
+/// Makes a complex FFT of a size.
+Result<ComplexInverseFft> ComplexInverseFft::create(usize size) {
+    if ((size != 16 && !RealFft::valid_size(size)) || size > (1U << 23)) {
+        return fail(ErrorCode::invalid_argument, "PFFFT does not support this FFT size.");
+    }
+    auto state = std::make_unique<State>();
+    state->size = size;
+    state->setup = pffft_new_setup(static_cast<int>(size), PFFFT_COMPLEX);
+    state->in = aligned_floats(2 * size);
+    state->out = aligned_floats(2 * size);
+    state->work = aligned_floats(2 * size);
+    if (state->setup == nullptr || !state->in || !state->out || !state->work) {
+        return fail(ErrorCode::internal, "PFFFT could not make the FFT.");
+    }
+    std::fill_n(state->in.get(), 2 * size, 0.0F);
+    return ComplexInverseFft(std::move(state));
+}
+
+/// Makes an FFT from its state.
+ComplexInverseFft::ComplexInverseFft(std::unique_ptr<State> state) noexcept : s_(std::move(state)) {}
+
+/// Releases the FFT.
+ComplexInverseFft::~ComplexInverseFft() = default;
+
+/// Moves an FFT.
+ComplexInverseFft::ComplexInverseFft(ComplexInverseFft&& other) noexcept = default;
+
+/// Moves an FFT into this one.
+ComplexInverseFft& ComplexInverseFft::operator=(ComplexInverseFft&& other) noexcept = default;
+
+/// Gives the input buffer. The layout of std::complex is two floats, so the cast is correct.
+std::span<std::complex<f32>> ComplexInverseFft::bins() noexcept {
+    return {reinterpret_cast<std::complex<f32>*>(s_->in.get()), s_->size};
+}
+
+/// Transforms the input buffer into the output buffer.
+std::span<const std::complex<f32>> ComplexInverseFft::inverse() noexcept {
+    pffft_transform_ordered(s_->setup, s_->in.get(), s_->out.get(), s_->work.get(), PFFFT_BACKWARD);
+    return {reinterpret_cast<const std::complex<f32>*>(s_->out.get()), s_->size};
+}
+
 /// Gives a periodic Hann window.
 std::vector<f32> hann_window(usize length) {
     std::vector<f32> window(length);

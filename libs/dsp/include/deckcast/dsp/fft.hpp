@@ -68,6 +68,38 @@ private:
     std::unique_ptr<State> s_;
 };
 
+/// An inverse FFT of complex signals of one size, through PFFFT. The rules for threads and sizes are those of RealFft.
+class ComplexInverseFft {
+public:
+    /// Makes an FFT of a size, which can be 16 and each RealFft::valid_size(). It fails with invalid_argument.
+    [[nodiscard]] static Result<ComplexInverseFft> create(usize size);
+
+    /// Releases the FFT.
+    ~ComplexInverseFft();
+    /// Moves an FFT.
+    ComplexInverseFft(ComplexInverseFft&& other) noexcept;
+    /// Moves an FFT into this one.
+    ComplexInverseFft& operator=(ComplexInverseFft&& other) noexcept;
+
+    ComplexInverseFft(const ComplexInverseFft&) = delete;
+    ComplexInverseFft& operator=(const ComplexInverseFft&) = delete;
+
+    /// Gives the buffer of size() bins for the next inverse(). The bins after the middle are the negative frequencies.
+    [[nodiscard]] std::span<std::complex<f32>> bins() noexcept;
+
+    /// Transforms bins() into size() complex samples. The result is not scaled. The samples stay valid until the next
+    /// call.
+    [[nodiscard]] std::span<const std::complex<f32>> inverse() noexcept;
+
+private:
+    struct State;
+
+    /// Makes an FFT from its state. Use create().
+    explicit ComplexInverseFft(std::unique_ptr<State> state) noexcept;
+
+    std::unique_ptr<State> s_;
+};
+
 /// Gives a periodic Hann window of a length, for spectral analysis with overlapping frames.
 [[nodiscard]] std::vector<f32> hann_window(usize length);
 
