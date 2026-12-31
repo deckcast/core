@@ -634,7 +634,7 @@ struct Tracks {
 /// @param out The tracks.
 Result<void> add_track(std::string_view text, bool gdrom, Tracks& out) {
     const auto name = text_field(text, "TYPE");
-    const auto* type =
+    const auto type =
         std::find_if(kTrackTypes.begin(), kTrackTypes.end(), [name](const TrackType& t) { return t.name == name; });
     if (type == kTrackTypes.end()) {
         return fail(ErrorCode::unsupported, "The CHD file has a track of type " + std::string(name.substr(0, 20)));
