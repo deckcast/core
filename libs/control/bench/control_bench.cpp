@@ -1,12 +1,16 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 The DeckCast authors
 #include <deckcast/base/types.hpp>
+#include <deckcast/control/art_net.hpp>
+#include <deckcast/control/dmx.hpp>
 #include <deckcast/control/mapper.hpp>
 #include <deckcast/control/midi.hpp>
+#include <deckcast/control/usb_dmx.hpp>
 
 #include <benchmark/benchmark.h>
 
 #include <cstdint>
+#include <memory>
 #include <string>
 #include <vector>
 
@@ -14,6 +18,7 @@ using dc::f64;
 using dc::s64;
 using dc::u16;
 using dc::u8;
+using dc::usize;
 
 namespace {
 
@@ -95,5 +100,58 @@ void BM_Feedback(benchmark::State& state) {
     }
 }
 BENCHMARK(BM_Feedback);
+
+/// A light port that takes the frames and does nothing.
+class NullPort final : public dc::control::LightPort {
+public:
+    /// Has one device.
+    NullPort() { devices_.names = {"Lamp"}; }
+    /// Gives a name.
+    [[nodiscard]] std::string name() const override { return "Null"; }
+    /// Is always open.
+    dc::Result<void> open(usize /*universes*/) override { return {}; }
+    /// Has no work.
+    dc::Result<void> poll(s64 /*now_ms*/) override { return {}; }
+    /// Takes the frames.
+    dc::Result<void> send(std::span<const dc::control::DmxFrame> universes) override {
+        benchmark::DoNotOptimize(universes.data());
+        return {};
+    }
+    /// Has nothing to close.
+    void close() noexcept override {}
+};
+
+/// Measures one light frame of N universes that change each time: the change, the copy and the step of the output.
+void BM_LightFrame(benchmark::State& state) {
+    const auto universes = static_cast<usize>(state.range(0));
+    dc::control::LightOutput output(std::make_unique<NullPort>(), {.universes = universes, .threaded = false});
+    output.start();
+    dc::control::DmxFrame frame{};
+    s64 now = 0;
+    for (auto _ : state) {
+        ++frame[0];
+        for (usize u = 0; u < universes; ++u) {
+            output.set_frame(u, frame);
+        }
+        output.step(now += 25);
+    }
+    state.SetItemsProcessed(static_cast<s64>(state.iterations()));
+}
+BENCHMARK(BM_LightFrame)->Arg(1)->Arg(4);
+
+/// Measures the messages for one frame: Art-Net and the USB interface.
+void BM_LightMessages(benchmark::State& state) {
+    dc::control::DmxFrame frame{};
+    dc::control::ArtDmxMessage art{};
+    std::vector<u8> usb;
+    for (auto _ : state) {
+        ++frame[0];
+        dc::control::write_art_dmx(1, 1, frame, art);
+        dc::control::write_usb_dmx_frame(frame, usb);
+        benchmark::DoNotOptimize(art.data());
+        benchmark::DoNotOptimize(usb.data());
+    }
+}
+BENCHMARK(BM_LightMessages);
 
 }  // namespace

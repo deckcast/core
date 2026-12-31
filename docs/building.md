@@ -201,7 +201,7 @@ An application that uses only some core libraries sets `DC_LIBRARIES` to a list 
 | `dc_object` | nlohmann/json |
 | `dc_obs` | nlohmann/json, and libcurl through `dc_net` |
 | `dc_backup` | OpenSSL (crypto only), nlohmann/json |
-| `dc_control` | nlohmann/json, pugixml, and Core MIDI and IOKit on macOS, and winmm, hid and setupapi on Windows (parts of the system) |
+| `dc_control` | nlohmann/json, pugixml, `dc_net` for Art-Net (only when it is built), and Core MIDI and IOKit on macOS, and winmm, hid and setupapi on Windows (parts of the system) |
 | `dc_ui` | FreeType, HarfBuzz, stb, ThorVG |
 | `dc_ndi` | None. It loads the NDI runtime when the program runs |
 | `dc_stems` (only with `DC_WITH_STEMS=ON`) | ONNX Runtime |

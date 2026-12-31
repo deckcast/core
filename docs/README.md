@@ -31,7 +31,7 @@
 | [modules/fs.md](modules/fs.md) | The `dc_fs` library: block sources (image files, memory, ranges), the ISO 9660 and Joliet reader and builder, and the SACD image reader |
 | [modules/fs_jobs.md](modules/fs_jobs.md) | The `dc_fs_jobs` library: disc image conversion, data images from files, checksum files, writes to USB drives, images of drives and the image browser, with progress and cancel |
 | [modules/disc_jobs.md](modules/disc_jobs.md) | The `dc_disc_jobs` library: identify a disc, rip an album, write discs and copy a CD |
-| [modules/control.md](modules/control.md) | The `dc_control` library: MIDI messages, HID controllers, mapping presets, the import of rekordbox mapping files and Serato MIDI presets, the mapper (layers, soft takeover, 14-bit controls, NRPN and encoders), MIDI learn, controller lights, MIDI and HID devices, the controller hub, MIDI clock and MIDI time code |
+| [modules/control.md](modules/control.md) | The `dc_control` library: MIDI messages, HID controllers, mapping presets, the import of rekordbox mapping files and Serato MIDI presets, the mapper (layers, soft takeover, 14-bit controls, NRPN and encoders), MIDI learn, controller lights, MIDI and HID devices, the controller hub, MIDI clock and MIDI time code, serial ports, and light output with DMX512 (USB interfaces and Art-Net) |
 | [modules/db.md](modules/db.md) | The `dc_db` library: one database API, SQLite, migrations and a connection pool |
 | [modules/backup.md](modules/backup.md) | The `dc_backup` library: backup schedules with time zones, retention and the encryption of archives |
 | [modules/db-archive.md](modules/db-archive.md) | The portable database archive of `dc_db`: format, export, import and restore test |

@@ -44,7 +44,7 @@ set(_dc_needs_object base net)
 set(_dc_needs_backup base db assets)
 set(_dc_needs_ndi base)
 set(_dc_needs_obs base net)
-set(_dc_needs_control base)
+set(_dc_needs_control base)  # Also dc_net, for Art-Net, when it is built.
 set(_dc_needs_ui base)
 set(_dc_needs_app ui base)
 set(_dc_needs_venue_web base client db library net server venue)
