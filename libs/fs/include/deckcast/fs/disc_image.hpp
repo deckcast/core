@@ -241,6 +241,7 @@ enum class ImageFormat : u8 {
     wux,            ///< A Wii U image without its double sectors (.wux).
     wia,            ///< A GameCube or Wii image of wit (.wia).
     rvz,            ///< A GameCube or Wii image of Dolphin (.rvz).
+    chd,            ///< A CD, GD-ROM, DVD or hard disk of MAME (.chd).
     vhd,            ///< A Virtual PC disk (.vhd). See deckcast/fs/virtual_disk.hpp.
     vhdx,           ///< A Hyper-V disk (.vhdx).
     vmdk,           ///< A VMware disk (.vmdk).

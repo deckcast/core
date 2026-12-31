@@ -467,17 +467,19 @@ jobs:
         with:
           path: ${{ runner.temp }}/xdvdfs
           key: xdvdfs-cli-0.8.3-${{ runner.os }}
-      - name: Check the game disc readers with xdvdfs and wit (Linux)
+      - name: Check the game disc readers with xdvdfs, wit and chdman (Linux)
         if: matrix.preset == 'linux-gcc' && steps.select.outputs.check_game_discs != 'false'
         # xdvdfs packs a tree as an Xbox image, and wit extracts a GameCube image; "dc_disc_image game-files" must list
-        # the same trees with the same data. See tools/game_disc_check.py.
+        # the same trees with the same data. wit also makes compressed images and an encrypted Wii disc, and chdman makes
+        # CHD files; the readers must give the bytes of the sources. See tools/game_disc_check.py.
         run: |
-          command -v wit >/dev/null || sudo apt-get install -y wit
+          command -v wit >/dev/null && command -v chdman >/dev/null || sudo apt-get install -y wit mame-tools
           test -x "$RUNNER_TEMP/xdvdfs/bin/xdvdfs" ||
             cargo install xdvdfs-cli --version 0.8.3 --locked --root "$RUNNER_TEMP/xdvdfs"
           PATH="$RUNNER_TEMP/xdvdfs/bin:$PATH" python3 -I tools/game_disc_check.py \
-            "$(find build/${{ matrix.preset }} -name dc_disc_image -type f | head -n 1)" "$RUNNER_TEMP/game-discs" \
-            --require xdvdfs --require wit
+            "$(find build/${{ matrix.preset }} -name dc_disc_image -type f | head -n 1)" \
+            "$(find build/${{ matrix.preset }} -name dc_image_pack -type f | head -n 1)" "$RUNNER_TEMP/game-discs" \
+            --require xdvdfs --require wit --require chdman
       - name: Save xdvdfs (Linux)
         if: always() && matrix.preset == 'linux-gcc' && steps.xdvdfs.outputs.cache-hit != 'true' && steps.select.outputs.check_game_discs != 'false'
         uses: actions/cache/save@v6

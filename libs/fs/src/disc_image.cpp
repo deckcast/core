@@ -20,6 +20,7 @@
 #include <deckcast/fs/scrambled_image.hpp>
 #include <deckcast/fs/virtual_disk.hpp>
 
+#include "chd.hpp"
 #include "checksum.hpp"
 #include "dmg_store.hpp"
 
@@ -566,6 +567,7 @@ constexpr std::array kFormats{
     FormatInfo{ImageFormat::wux, "WUX", open_path<open_packed_image>, PackedFormat::wux},
     FormatInfo{ImageFormat::wia, "WIA", open_path<open_packed_image>, PackedFormat::wia},
     FormatInfo{ImageFormat::rvz, "RVZ", open_path<open_packed_image>, PackedFormat::rvz},
+    FormatInfo{ImageFormat::chd, "CHD", open_path<detail::open_chd_image>, PackedFormat::chd},
     FormatInfo{ImageFormat::vhd, "VHD", open_path<open_virtual_disk_image>, PackedFormat::unknown,
                VirtualDiskFormat::vhd},
     FormatInfo{ImageFormat::vhdx, "VHDX", open_path<open_virtual_disk_image>, PackedFormat::unknown,

@@ -2,19 +2,31 @@
 // Copyright (C) 2026 The DeckCast authors
 
 // The benchmarks of the readers of game discs: the file systems, the tracks as files, and the search for the console.
+// Also those of the encrypted discs and of the WIA and CHD images.
 
+#include "../src/codecs.hpp"
+#include "../src/flac_frame.hpp"
+#include "../src/wii_cluster.hpp"
+#include "../tests/chd_images.hpp"
+#include "../tests/encrypted_disc_images.hpp"
+#include "../tests/flac_writer.hpp"
 #include "../tests/game_disc_images.hpp"
 
 #include <deckcast/fs/console_disc.hpp>
+#include <deckcast/fs/encrypted_disc.hpp>
 #include <deckcast/fs/nintendo_disc.hpp>
 #include <deckcast/fs/opera.hpp>
+#include <deckcast/fs/packed_image.hpp>
 #include <deckcast/fs/track_volume.hpp>
 #include <deckcast/fs/xdvdfs.hpp>
 
 #include <benchmark/benchmark.h>
 
+#include <cmath>
 #include <filesystem>
+#include <fstream>
 #include <memory>
+#include <span>
 #include <string>
 #include <utility>
 #include <vector>
@@ -123,5 +135,97 @@ void BM_TrackVolumeRead(benchmark::State& state) {
     state.SetBytesProcessed(static_cast<s64>(state.iterations()) * static_cast<s64>(file.size));
 }
 BENCHMARK(BM_TrackVolumeRead);
+
+/// Reads a file of 32 MiB from an encrypted Wii partition in parts of 64 KiB.
+void BM_WiiPartitionRead(benchmark::State& state) {
+    const auto key = fs::test::test_key(7);
+    fs::MemorySource source(fs::test::make_wii_disc({{"big.bin", std::vector<u8>(usize{32} << 20, 9)}}, key, key),
+                            2048);
+    const std::vector<fs::DiscKey> keys{key};
+    auto disc = fs::open_wii_disc(source, keys);
+    const auto file = disc.ok() ? disc.value()->find("/DATA/files/big.bin") : Result<fs::Entry>(disc.error());
+    if (!file.ok()) {
+        state.SkipWithError(file.error().message.c_str());
+        return;
+    }
+    std::vector<u8> part(usize{1} << 16);
+    for (auto _ : state) {
+        for (u64 at = 0; at < file.value().size; at += part.size()) {
+            benchmark::DoNotOptimize(disc.value()->read(file.value(), at, part));
+        }
+    }
+    state.SetBytesProcessed(static_cast<s64>(state.iterations()) * static_cast<s64>(file.value().size));
+}
+BENCHMARK(BM_WiiPartitionRead);
+
+/// Makes the hashes and the encryption of 2 MiB of a Wii disc, as the WIA reader does for each group.
+void BM_WiiGroupRebuild(benchmark::State& state) {
+    std::vector<u8> group(fs::detail::kWiiGroup, 0x5A);
+    fs::detail::AesCbc aes(fs::test::test_key(7), fs::detail::AesCbc::Mode::encrypt);
+    for (auto _ : state) {
+        fs::detail::hash_wii_group(std::span<u8, fs::detail::kWiiGroup>(group));
+        if (!fs::detail::encrypt_wii_clusters(aes, group)) {
+            state.SkipWithError("This build has no OpenSSL");
+            break;
+        }
+    }
+    state.SetBytesProcessed(static_cast<s64>(state.iterations()) * static_cast<s64>(group.size()));
+}
+BENCHMARK(BM_WiiGroupRebuild);
+
+/// Reads a CHD file of 16 MiB with deflate hunks of 4096 bytes.
+void BM_ChdRead(benchmark::State& state) {
+    fs::test::ChdContents contents;
+    contents.codec = "zlib";
+    contents.bytes.resize(usize{16} << 20);
+    for (usize i = 0; i < contents.bytes.size(); ++i) {
+        contents.bytes[i] = static_cast<u8>(i % 251 * (i >> 12));
+    }
+    contents.pack = [](const std::vector<u8>& hunk) {
+        return fs::detail::deflate_block(hunk, fs::detail::DeflateWrap::raw, 6).value();
+    };
+    const auto file = std::filesystem::temp_directory_path() / "dc_chd_bench.chd";
+    {
+        const auto bytes = fs::test::make_chd(contents);
+        std::ofstream(file, std::ios::binary)
+            .write(reinterpret_cast<const char*>(bytes.data()), static_cast<std::streamsize>(bytes.size()));
+    }
+    {
+        auto source = fs::open_packed_source(file);
+        std::vector<u8> part(usize{1} << 16);
+        const auto blocks = static_cast<u32>(part.size() / 2048);
+        for (auto _ : state) {
+            for (u64 at = 0; source.ok() && at < source.value()->block_count(); at += blocks) {
+                benchmark::DoNotOptimize(source.value()->read(at, blocks, part));
+            }
+        }
+    }
+    state.SetBytesProcessed(static_cast<s64>(state.iterations()) * static_cast<s64>(contents.bytes.size()));
+    std::filesystem::remove(file);
+}
+BENCHMARK(BM_ChdRead);
+
+/// Decodes 64 FLAC frames of 4096 samples, as the sound tracks of a CHD file have them.
+void BM_FlacFrames(benchmark::State& state) {
+    constexpr u32 kSamples = 4096;
+    constexpr usize kFrames = 64;
+    std::vector<s32> channel(kSamples);
+    for (u32 i = 0; i < kSamples; ++i) {
+        channel[i] = static_cast<s32>(9000 * std::sin(i * 0.05)) + static_cast<s32>(i * 7919 % 13);
+    }
+    fs::test::BitWriter out;
+    for (usize f = 0; f < kFrames; ++f) {
+        fs::test::flac_header(out, kSamples, 1);
+        fs::test::flac_fixed(out, channel, 16);
+        fs::test::flac_fixed(out, channel, 16);
+        out.align().bits(0, 16);
+    }
+    std::vector<s16> samples(kFrames * kSamples * 2);
+    for (auto _ : state) {
+        benchmark::DoNotOptimize(fs::detail::decode_flac_frames(out.bytes(), samples));
+    }
+    state.SetBytesProcessed(static_cast<s64>(state.iterations()) * static_cast<s64>(samples.size() * 2));
+}
+BENCHMARK(BM_FlacFrames);
 
 }  // namespace

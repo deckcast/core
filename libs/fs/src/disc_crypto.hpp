@@ -27,6 +27,7 @@ public:
     AesCbc(const DiscKey& key, Mode mode);
     /// Releases the key.
     ~AesCbc();
+    /// Moves the key.
     AesCbc(AesCbc&&) noexcept;
     AesCbc& operator=(AesCbc&&) noexcept;
 

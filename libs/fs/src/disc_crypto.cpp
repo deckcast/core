@@ -46,7 +46,9 @@ AesCbc::AesCbc(const DiscKey& key, Mode mode) : context_(std::make_unique<Contex
 #endif
 }
 
+/// The context releases the key.
 AesCbc::~AesCbc() = default;
+/// Moves the context.
 AesCbc::AesCbc(AesCbc&&) noexcept = default;
 AesCbc& AesCbc::operator=(AesCbc&&) noexcept = default;
 

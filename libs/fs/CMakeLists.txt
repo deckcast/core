@@ -81,6 +81,8 @@ dc_add_library(fs
     src/encrypted_disc.cpp
     src/game_containers.cpp
     src/wia.cpp
+    src/chd.cpp
+    src/flac_frame.cpp
     src/wii_cluster.cpp
     src/wii_u_disc.cpp
     src/fat_editor.cpp
@@ -206,6 +208,7 @@ dc_add_library(fs
     tests/checksum_test.cpp
     tests/encrypted_disc_test.cpp
     tests/game_containers_test.cpp
+    tests/chd_test.cpp
     tests/packed_image_test.cpp
     tests/photo_cd_test.cpp
     tests/photo_cd_writer_test.cpp

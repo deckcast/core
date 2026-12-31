@@ -69,7 +69,9 @@
 | `deckcast/fs/udf_reader.hpp` | `UdfInfo`, `UdfVolume` (`info`, `root`, `list`, `find`, `read`, `walk`), `kUnrecordedBlock`, `open_udf`, `has_udf` and `udf_cs0_to_utf8` |
 | `deckcast/fs/opera.hpp` | `OperaInfo`, `OperaFile`, `OperaVolume`, `open_opera` and `has_opera`: 3DO discs |
 | `deckcast/fs/xdvdfs.hpp` | `XdvdfsInfo`, `XdvdfsFile`, `XdvdfsVolume`, `kXdvdfsPartitions`, `find_xdvdfs` and `open_xdvdfs`: Xbox and Xbox 360 discs |
-| `deckcast/fs/nintendo_disc.hpp` | `NintendoDiscKind`, `NintendoDiscInfo`, `NintendoVolume`, `read_nintendo_header` and `open_nintendo_disc`: GameCube discs and decrypted Wii partitions |
+| `deckcast/fs/nintendo_disc.hpp` | `NintendoDiscKind`, `NintendoDiscInfo`, `NintendoVolume`, `read_nintendo_header`, `has_wii_partitions` and `open_nintendo_disc`: GameCube discs and decrypted Wii partitions |
+| `deckcast/fs/disc_keys.hpp` | `DiscKey`, `parse_disc_key`, `read_disc_keys` and `disc_decryption_available`: the keys of the user for encrypted discs |
+| `deckcast/fs/encrypted_disc.hpp` | `PartitionedVolume`, `open_wii_disc`, `has_wii_u_disc`, `open_wii_u_disc`, `Ps3Disc` and `open_ps3_disc`: Wii, Wii U and PlayStation 3 discs |
 | `deckcast/fs/console_disc.hpp` | `ConsoleSystem`, `ConsoleDiscInfo`, `ConsoleProgram`, `identify_console_disc` and `identify_audio_disc`: the game console of a disc |
 | `deckcast/fs/track_volume.hpp` | `TrackVolume`, `wav_sector_header`, `cdxa_sector_header` and `read_raw_sector_file`: tracks and raw sectors as files |
 | `deckcast/fs/iso9660.hpp` | `VolumeInfo`, `IsoTree`, `IsoTreeKind`, `IsoOptions`, `IsoVolume` (`info`, `root`, `list`, `find`, `read`, `walk`, `damaged`), `open_iso9660`, `has_iso9660`, `parse_record_date`, `parse_volume_date` and `joliet_to_utf8` |
@@ -737,11 +739,29 @@ Most game consoles with discs use ISO 9660, and `open_iso9660` reads them. These
 | --- | --- | --- |
 | `open_opera` | 3DO | The volume label is in block 0. A folder is a chain of 2048-byte blocks. An entry can have more than one copy (avatar) of its data; the reader uses the first |
 | `open_xdvdfs` | Xbox, Xbox 360 | `find_xdvdfs` searches the start of the image and the three known places of the game partition (`kXdvdfsPartitions`). A folder is a binary tree of names. The reader does not use recursion, so a damaged tree cannot fill the stack |
-| `open_nintendo_disc` | GameCube | The folder `sys` has the header, the apploader, the program and the file table. The folder `files` has the files of the game. It also reads the data of a decrypted Wii partition, whose offsets are in units of 4 bytes. A complete Wii disc is encrypted and gives `unsupported` |
+| `open_nintendo_disc` | GameCube | The folder `sys` has the header, the apploader, the program and the file table. The folder `files` has the files of the game. It also reads the data of a decrypted Wii partition, whose offsets are in units of 4 bytes. A complete Wii disc gives `unsupported`: use `open_wii_disc` |
 
 A damaged entry or folder is left out, and `info().damaged` is then true.
 
-CI checks the XDVDFS reader against `xdvdfs` and the GameCube reader against `wit`. These programs are black boxes. See `tools/game_disc_check.py`. No program was available to check the 3DO reader.
+CI checks the XDVDFS reader against `xdvdfs`, and the GameCube and Wii readers against `wit`. These programs are black boxes. See `tools/game_disc_check.py`. No program was available to check the 3DO reader.
+
+### Encrypted discs
+
+Core has no keys and no function that finds a key. The user supplies them. `read_disc_keys()` reads a text file with one key of 32 hexadecimal digits in each line, or a file of 16 bytes. A line can start with a name and `=`, and `#` starts a comment. The keys stay in memory: no function writes a key to a file, a log or an error message. The decryption needs OpenSSL; without it, `disc_decryption_available()` is false.
+
+The readers try each key and check the result, so the user does not have to tell what a key is for.
+
+| Function | Keys | How the reader knows that a key is right |
+| --- | --- | --- |
+| `open_wii_disc` | The common key, or the title key of the partition | The hash of the first data block |
+| `open_wii_u_disc` | The key of the disc and the common key | The signatures of the partition table and of the file tables. Blocks with hashes are also checked on each read |
+| `open_ps3_disc` | The key of the disc | The first bytes of `EBOOT.BIN` |
+
+- A Wii or Wii U disc opens as a `PartitionedVolume`: each partition is a folder. `locked()` gives the number of partitions that no key opens.
+- `open_ps3_disc` changes the source of the disc, and `open_iso9660` then reads the files. Without the key, the names are visible, and a read of an encrypted sector gives `unsupported`. An image that is already decrypted opens without a key.
+- The PlayStation 3 key must be the key that decrypts the sectors. The other form of the key in some files ("data 1") needs a second, fixed key, and core does not have it.
+
+CI makes an encrypted Wii disc with `wit` and compares its files. The Wii U and PlayStation 3 readers were tested only with discs that the tests make.
 
 ### The console of a disc
 
@@ -900,6 +920,10 @@ The tests write a CD with a data track, an audio track and two sessions, check t
 | gzip (`.gz`), with more than one member | Yes | Yes |
 | bzip2 (`.bz2`), with more than one stream | Yes | Yes |
 | ZIP (`.zip`, ZIP64): stored, deflate and bzip2 entries | Yes | Yes |
+| GCZ (`.gcz`), WBFS (`.wbfs`, with its parts) and the CISO of Nintendo discs (`.ciso`): GameCube and Wii | Yes | No |
+| WIA (`.wia`) and RVZ (`.rvz`): GameCube and Wii | Yes | No |
+| WUX (`.wux`): Wii U | Yes | No |
+| CHD (`.chd`), version 5: CD, GD-ROM, DVD and hard disk | Yes | No |
 | VHD (`.vhd`): fixed, dynamic and differencing | Yes | Yes (fixed and dynamic) |
 | VHDX (`.vhdx`): fixed, dynamic and differencing, with the log replayed | Yes | Yes (fixed and dynamic) |
 | VMDK (`.vmdk`): monolithic and split sparse, stream-optimized, flat and delta | Yes | Yes (sparse, stream-optimized and flat) |
@@ -909,6 +933,8 @@ The tests write a CD with a data track, an audio track and two sessions, check t
 Read rules:
 
 - The block formats (CSO, ZSO, JSO, DAX and ISZ) read the index at the start and expand one block for each read. The reader keeps the last block.
+- WIA and RVZ keep the partitions of a Wii disc without the hashes and the encryption. The reader makes both again, 2 MiB at a time, so the source has the same bytes as the disc. It needs OpenSSL for this.
+- A CHD file has hunks of deflate, LZMA, Zstandard, Huffman or FLAC data (`flac_frame.hpp` decodes the frames). The reader checks the CRC of each hunk. `open_disc_image()` gives a CD or a GD-ROM with all its tracks, and makes the parity again that the file leaves out. A file that needs its parent file, a LaserDisc and a version before 5 give `unsupported`. The sub-channel of the file is not used.
 - The gzip reader makes an access point each 8 MiB on the first pass. A read after that starts at the nearest access point. The first open reads the full file one time to get the size.
 - The bzip2 reader finds each block by its 48-bit signature. It expands the blocks on all processor cores on the first open, to get the size of each block. After that, a read expands only the blocks that it needs.
 - The ZIP reader selects the entry with an image extension. If there is none, it selects the largest entry. An encrypted entry gives `unsupported`.
@@ -919,9 +945,11 @@ Write rules:
 
 - `write_packed_image()` and `write_virtual_disk()` write to `<file>.part` and rename the file at the end. A failure or a cancel removes the temporary file.
 - A block that is all zeros is not stored in the virtual disks. CSO and DAX store a block as plain data when the compressed block is not smaller. CSO version 2 keeps the smaller of deflate and LZ4.
-- JSO and ISZ writes give `invalid_argument`.
+- JSO, ISZ, CHD and the formats of Nintendo discs are read only: a write gives `invalid_argument`.
 
 The unit tests write each format and read it back, read hand-made JSO, ISZ, differencing VHD and VHDX log files, and refuse damaged files. On Linux, CI runs `tools/image_pack_check.py` with `dc_image_pack` as a black-box check. `qemu-img` must read the VHD, VHDX, VMDK, VDI and QCOW2 files that `dc_image_pack` writes, and `dc_image_pack` must read the files that `qemu-img` writes, including a QCOW2 overlay and a VMDK delta. gzip, bzip2, pbzip2, unzip and 7-Zip check the gzip, bzip2 and ZIP files in the same way. The CSO, ZSO, JSO, DAX and ISZ layouts come from public format descriptions. `maxcso` checks CSO and ZSO when it is on the PATH.
+
+`tools/game_disc_check.py` reads GCZ, WBFS, CISO and WIA files of `wit`, and CHD files of `chdman` with each codec. No program was available to make RVZ and WUX files, so only the unit tests check them.
 
 ## Archives
 
@@ -1070,6 +1098,10 @@ The writer does not make 64Base, ADPCM audio or multisession discs. The tests ma
 - `BM_IsoWalk`: open a volume with 1600 files in 40 folders and walk it.
 - `BM_IsoWalkRockRidge`: open a Rock Ridge volume and list a folder of 2000 files with NM, PX and TF entries.
 - `BM_OperaOpenWalk`, `BM_XdvdfsOpenWalk` and `BM_NintendoOpenWalk`: open a 3DO, Xbox or GameCube disc with 2000 files in 20 folders and walk it.
+- `BM_WiiPartitionRead`: read a file of 32 MiB from an encrypted Wii partition in parts of 64 KiB.
+- `BM_WiiGroupRebuild`: make the hashes and the encryption of 2 MiB of a Wii disc, as the WIA and RVZ reader does.
+- `BM_ChdRead`: read a CHD file of 16 MiB with deflate hunks.
+- `BM_FlacFrames`: decode 64 FLAC frames of 4096 stereo samples.
 - `BM_IdentifyOtherDisc`: look for the console of a disc that is not for a console.
 - `BM_TrackVolumeRead`: read an audio track of 32 MB as a WAV file in parts of 64 KiB.
 - `BM_HfsOpenWalk`: open an HFS volume with 2000 files in 20 folders and walk it.

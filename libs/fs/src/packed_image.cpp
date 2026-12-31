@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 The DeckCast authors
 
+#include "chd.hpp"
 #include "codecs.hpp"
 #include "le_bytes.hpp"
 #include "packed_internal.hpp"
@@ -607,6 +608,7 @@ const char* to_string(PackedFormat format) noexcept {
         case PackedFormat::wux: return "WUX";
         case PackedFormat::wia: return "WIA";
         case PackedFormat::rvz: return "RVZ";
+        case PackedFormat::chd: return "CHD";
         case PackedFormat::unknown: break;
     }
     return "Unknown";
@@ -622,6 +624,9 @@ PackedFormat detect_packed_format(const std::filesystem::path& file) {
     }
     if (const auto game = detect_game_container(file); game != PackedFormat::unknown) {
         return game;
+    }
+    if (is_chd(file)) {
+        return PackedFormat::chd;
     }
     if (std::memcmp(m.data(), "CISO", 4) == 0) {
         return PackedFormat::cso;
@@ -675,6 +680,7 @@ Result<std::unique_ptr<BlockSource>> open_packed_source(const std::filesystem::p
         case PackedFormat::wux:
         case PackedFormat::wia:
         case PackedFormat::rvz: source = open_game_container(std::move(f), format); break;
+        case PackedFormat::chd: source = open_chd(std::move(f)); break;
         case PackedFormat::unknown: break;
     }
     if (!source.ok()) {
