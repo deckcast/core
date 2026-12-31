@@ -123,6 +123,28 @@ TEST_P(QuizDb, RefusesAWrongQuestion) {
     EXPECT_EQ(host_->add_round({0, night_ + 100, 0, "x"}, {}).error().code, ErrorCode::not_found);
 }
 
+/// Checks that a question changes only while nobody saw it.
+TEST_P(QuizDb, ChangesAQuestion) {
+    QuizQuestion question = plan().questions.at(1);
+    question.text = "New";
+    question.choices = {"X", "Y"};
+    question.right = 0;
+    question.answer_ms = 20'000;
+    ASSERT_TRUE(host_->set_question(question).ok());
+    const QuizQuestion stored = plan().questions.at(1);
+    EXPECT_EQ(texts(), "ANewC");
+    EXPECT_EQ(stored.choices, question.choices);
+    EXPECT_EQ(stored.right, 0);
+    EXPECT_EQ(stored.answer_ms, 20'000);
+    question.right = 2;
+    EXPECT_EQ(host_->set_question(question).error().code, ErrorCode::invalid_argument);
+    question.right = 1;
+    ASSERT_TRUE(host_->ask(night_, question.id, at(1)).ok());
+    EXPECT_EQ(host_->set_question(question).error().code, ErrorCode::conflict);
+    question.id = 999;
+    EXPECT_EQ(host_->set_question(question).error().code, ErrorCode::not_found);
+}
+
 /// Checks the way of a question, with one question at a time.
 TEST_P(QuizDb, AsksOneQuestionAtATime) {
     const QuizQuestionId a = id(0);

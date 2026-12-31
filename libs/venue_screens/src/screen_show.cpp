@@ -16,11 +16,6 @@ namespace {
 constexpr std::array<const char*, 4> test_lines{"This is a test of the lyrics", "Each word lights up at its time",
                                                 "Look from the back of the room", "Can you read the smallest line"};
 
-/// Gives one content on the full screen.
-std::vector<client::ScreenZone> full_screen(client::ZoneContent content) {
-    return {{client::ZonePlace{}, std::move(content)}};
-}
-
 }  // namespace
 
 /// Uses the name of the venue when the selected content gives no zone.
@@ -52,9 +47,9 @@ std::vector<client::ScreenZone> screen_zones(const ScreenChoice& choice, const R
     return zones;
 }
 
-/// Uses the full screen, because a guest reads the message from far away.
-std::vector<client::ScreenZone> message_zones(const client::TextContent& message) {
-    return full_screen(message);
+/// Uses the usual place, which has no margin.
+std::vector<client::ScreenZone> full_screen(client::ZoneContent content) {
+    return {{client::ZonePlace{}, std::move(content)}};
 }
 
 /// Writes an LRC text, so that the words get their times from the usual reader.

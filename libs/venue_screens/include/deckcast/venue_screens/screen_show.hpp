@@ -48,8 +48,8 @@ struct RoomScene {
 /// ScreenShow::black gives a black screen. A venue with no name is also black.
 [[nodiscard]] std::vector<client::ScreenZone> screen_zones(const ScreenChoice& choice, const RoomScene& scene);
 
-/// Makes a zone with one message on the full screen.
-[[nodiscard]] std::vector<client::ScreenZone> message_zones(const client::TextContent& message);
+/// Makes a zone with one content on the full screen, for example a message.
+[[nodiscard]] std::vector<client::ScreenZone> full_screen(client::ZoneContent content);
 
 /// The length of the test song in seconds.
 inline constexpr f64 test_song_seconds = 60.0;

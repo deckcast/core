@@ -97,6 +97,7 @@ dc_add_library(ui
     src/path.cpp
     src/popup.cpp
     src/qr_view.cpp
+    src/question.cpp
     src/root.cpp
     src/access.cpp
     src/list.cpp
@@ -154,6 +155,7 @@ dc_add_library(ui
     tests/theme_test.cpp
     tests/image_view_test.cpp
     tests/qr_view_test.cpp
+    tests/question_test.cpp
     tests/widgets_test.cpp
     tests/window_test.cpp
   BENCHMARKS

@@ -98,8 +98,26 @@ struct TextContent {
     [[nodiscard]] bool operator==(const TextContent&) const = default;
 };
 
+/// The most answers of a question.
+inline constexpr usize max_choices = 4;
+
+/// A question of a quiz. The screen draws it, and moves the count-down with the shared clock (live_time_ns()). Before
+/// the question opens, the screen shows only the title and the seconds.
+struct QuestionContent {
+    std::string title;                 ///< The small text at the top, for example "Question 3 of 10".
+    std::string text;                  ///< The question.
+    std::vector<std::string> choices;  ///< The answers, max_choices at most.
+    s64 opens_ns{0};                   ///< When the question opens, on the shared clock.
+    s64 closes_ns{0};                  ///< When the time to answer is over, on the shared clock.
+    std::optional<u32> right{};        ///< The index of the right answer. No value keeps it a secret.
+    std::vector<u32> counts{};         ///< The number of guests for each answer. It shows with the right answer.
+
+    /// Compares all members.
+    [[nodiscard]] bool operator==(const QuestionContent&) const = default;
+};
+
 /// What a zone shows.
-using ZoneContent = std::variant<VideoContent, SongFileContent, LyricsContent, TextContent>;
+using ZoneContent = std::variant<VideoContent, SongFileContent, LyricsContent, TextContent, QuestionContent>;
 
 /// The place in its area where a picture goes that does not fill the area.
 enum class ZoneAnchor : u8 { center, top_left, top_right, bottom_left, bottom_right };

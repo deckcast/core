@@ -21,6 +21,8 @@ constexpr usize max_text = 4000;
 /// The most lines of a song, and the most words of a line.
 constexpr usize max_lines = 5000;
 constexpr usize max_words = 200;
+/// The most guests that a question counts.
+constexpr u32 max_guests = 1'000'000;
 /// The most problems in a state.
 constexpr usize max_errors = 16;
 
@@ -160,6 +162,17 @@ std::vector<ScreenLyricLine> read_lines(Members& content) {
     return lines;
 }
 
+/// Writes a question. An absent right answer tells that it is a secret.
+json write_question(const QuestionContent& c) {
+    json out{{"kind", "question"},   {"title", c.title},    {"text", c.text},
+             {"choices", c.choices}, {"opens", c.opens_ns}, {"closes", c.closes_ns}};
+    if (c.right) {
+        out["right"] = *c.right;
+        out["counts"] = c.counts;
+    }
+    return out;
+}
+
 /// Writes a content with its kind.
 json write_content(const ZoneContent& content) {
     return std::visit(
@@ -172,8 +185,33 @@ json write_content(const ZoneContent& content) {
                    },
                    [](const SongFileContent& c) { return json{{"kind", "song-file"}, {"file", write_media(c.file)}}; },
                    [](const LyricsContent& c) { return json{{"kind", "lyrics"}, {"lines", write_lines(c.lines)}}; },
-                   [](const TextContent& c) { return json{{"kind", "text"}, {"title", c.title}, {"text", c.text}}; }},
+                   [](const TextContent& c) { return json{{"kind", "text"}, {"title", c.title}, {"text", c.text}}; },
+                   [](const QuestionContent& c) { return write_question(c); }},
         content);
+}
+
+/// Reads a question. The right answer must be one of the answers.
+QuestionContent read_question(Members& m) {
+    QuestionContent c;
+    c.title = m.text("title");
+    c.text = m.text("text");
+    for (const json& choice : m.array("choices", max_choices)) {
+        const auto* text = choice.get_ptr<const std::string*>();
+        m.require(text != nullptr && text->size() <= max_text);
+        c.choices.push_back(m.correct ? *text : std::string());
+    }
+    c.opens_ns = m.count<s64>("opens");
+    c.closes_ns = m.count<s64>("closes");
+    if (!m.get("right").is_null()) {
+        c.right = static_cast<u32>(m.number("right", 0, max_choices));
+        m.require(*c.right < c.choices.size());
+    }
+    for (const json& count : m.array("counts", max_choices)) {
+        const bool usable = count.is_number_integer() && count >= 0 && count <= max_guests;
+        m.require(usable);
+        c.counts.push_back(usable ? count.get<u32>() : 0U);
+    }
+    return c;
 }
 
 /// Reads a content. Gives no value for a kind that this version does not know.
@@ -196,6 +234,8 @@ std::optional<ZoneContent> read_content(const json& value, bool& correct) {
         c.title = m.text("title");
         c.text = m.text("text");
         out = std::move(c);
+    } else if (kind == "question") {
+        out = read_question(m);
     }
     correct = correct && m.correct;
     return out;

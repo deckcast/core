@@ -2,7 +2,7 @@
 
 `dc_venue_ui` is layer 5 of core and the screen library of the `venue` kit. It holds the screens that Floor and Vox share. It uses `dc_venue` for the rules and the data, and `dc_app` and `dc_ui` for the window.
 
-This version has the page of the night, the page of the filler music, the two screens of guest mode, the page of the screens in the room, and the staff page for the phones of the guests. The page of the quiz host comes next.
+This version has the page of the night, the page of the filler music, the two screens of guest mode, the page of the screens in the room, the staff page for the phones of the guests, and the page of the quiz host.
 
 ## Contents
 
@@ -15,6 +15,9 @@ This version has the page of the night, the page of the filler music, the two sc
 | `deckcast/venue_ui/guest_mode_page.hpp` | `GuestModePage` for the staff and `GuestScreen` for the guests. `GuestModeOptions` |
 | `deckcast/venue_ui/guest_page.hpp` | `GuestPage`: the staff page for the phones of the guests. `GuestLink`, `GuestStores` and `GuestInbox` |
 | `deckcast/venue_ui/message_rota.hpp` | `MessageRota`: the time of each approved message on the screens |
+| `deckcast/venue_ui/quiz_page.hpp` | `QuizPage`: the page of the quiz host. `QuizLink` runs the quiz on a worker thread |
+| `deckcast/venue_ui/quiz_picture.hpp` | `quiz_picture()`: the picture of the quiz for all the screens at a given time |
+| `deckcast/venue_ui/quiz_screen.hpp` | `QuizScreen`: sends the picture of the quiz to the screens of the room |
 | `deckcast/venue_ui/screens_page.hpp` | `ScreensPage`: adds the screens of the room, selects what they show and sends messages |
 | `deckcast/venue_ui/screen_preview.hpp` | `ScreenPreview`: a small picture of what a screen shows |
 | `deckcast/venue_ui/screens_link.hpp` | `ScreensLink`: reads and changes the screens on a worker thread |
@@ -102,6 +105,43 @@ Rules for the messages:
 - When two persons answer the same message, the first answer stays, and the second person sees a notice.
 - "Block phone" asks first. The messages and the song requests of the phone go away, and its songs to sing stay.
 
+## Quiz
+
+`QuizPage` is the page of the person who runs the quiz. The rules and the points are in [dc_venue](venue.md#quiz).
+
+```cpp
+page_ = std::make_unique<dc::venue_ui::QuizPage>(
+    root, pages.add_page(), post, std::move(quiz_store).value(),
+    dc::venue_ui::QuizPage::Options{.now = now_ms, .phones_on = phones_on, .block = block});
+```
+
+| Part | Contents |
+| --- | --- |
+| Rounds and questions | The questions of a round with their right answers. The dialogs add, change and remove rounds and questions |
+| Questions from your music | Makes questions from the songs of the program. The page shows it only when `Options::songs` is set |
+| On the screens now | The picture of the screens, the answers of the guests, and the buttons of the host |
+| Players | The players with their places and points |
+
+1. Give the page a `QuizStore` that no other part of the program uses.
+2. Call `tick()` each 0.1 seconds while `view().hosting` is true, and each second at other times. An open question needs a correct start and end.
+3. Give `picture()` to `QuizScreen::update()` after each tick. It sends only the changes to the screens.
+4. Call `MessageRota::set_held()` with `QuizScreen::active()`. A message of a guest then waits for the end of the quiz, and gets its full time after it.
+
+- The program that starts a round runs its steps. The other program shows the same quiz, and can end a question when the first program stops.
+- The page shows the right answer to the host at all times. Do not show the page on a screen of the room.
+- The numbers of the answers come on the screens together with the right answer.
+- "Remove the player" blocks the phone. It asks first.
+- A question that nobody ends goes off the screens 60 seconds after its time.
+
+| Time | What the screens show |
+| --- | --- |
+| 8 seconds before the first question, 3 seconds before the others | A count-down |
+| The time of the question | The question, its answers and the time |
+| 8 seconds after it | The right answer and the numbers of the answers |
+| 30 seconds after the last answer of the round | The winner |
+
+In a pause, the right answer stays for 20 seconds. Then the screens show their usual pictures.
+
 ## Screens in the room
 
 `ScreensPage` controls the screen players of the venue. The rules and the connection are in [dc_venue_screens](venue_screens.md). A build without the network (`DC_WITH_NET=OFF`) does not have the page.
@@ -134,7 +174,7 @@ page_ = std::make_unique<dc::venue_ui::ScreensPage>(
 `VenueProgram` is the `Application` of Floor and Vox, and `VenueWindow` is their main window. A program gives only its `VenueProgramInfo`: the name, the two ports and the choices for the screens.
 
 1. The program opens the shared database (`db::find_profile()`) for the nights and the guests, and the `ScreenService` in `user_data_folder()/<program>/screens`. When a part cannot start, the window opens and its page shows the reason.
-2. The window has the pages Night, Guests and Screens, the usual commands of a program and the lock of the screen. A program derives `VenueWindow` to add its pages.
+2. The window has the pages Night, Guests, Quiz and Screens, the usual commands of a program and the lock of the screen. A program derives `VenueWindow` to add its pages.
 3. The status bar shows the address that a person types on a screen when the network blocks the search.
 
 | Port | Vox | Floor | Option | Use |
@@ -146,7 +186,7 @@ The phones use the present night (`NightView::tonight()`), and not the night on 
 
 ## Threads
 
-`NightLink` and `GuestLink` are `StoreLink` classes. `NightLink` does all the database work on a worker thread, and the edits run in the order of the calls. Refer to [db.md](db.md). `ScreensLink` is a `StoreLink` that reads the screens at each poll. The page of the night reads the plan again only when a program changed a night or a series, or after ten minutes. When the connection is lost, the page shows one notice until the connection is back.
+`NightLink`, `GuestLink` and `QuizLink` are `StoreLink` classes. `NightLink` does all the database work on a worker thread, and the edits run in the order of the calls. Refer to [db.md](db.md). `ScreensLink` is a `StoreLink` that reads the screens at each poll. The page of the night reads the plan again only when a program changed a night or a series, or after ten minutes. When the connection is lost, the page shows one notice until the connection is back.
 
 ## Tests
 
@@ -154,4 +194,4 @@ The tests use the page of Floor and the page of Vox on one database. The golden 
 
 ## Benchmarks
 
-`dc_venue_ui_bench` measures the sentences of one tick, one tick with a poll of the database, and the picture of the full page. It also measures a search of the guest screen in 10,000 and 100,000 songs, and one tick and the picture of the page with 8 screens.
+`dc_venue_ui_bench` measures the sentences of one tick, one tick with a poll of the database, and the picture of the full page. It also measures a search of the guest screen in 10,000 and 100,000 songs, and one tick and the picture of the page with 8 screens, and one tick and the picture of the quiz page with 200 players.

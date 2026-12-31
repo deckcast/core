@@ -26,10 +26,11 @@ std::string word_for(const std::vector<client::ScreenZone>& zones) {
     std::string words;
     for (const client::ScreenZone& zone : zones) {
         const auto* text = std::get_if<TextContent>(&zone.content);
-        const std::string word = text != nullptr                                               ? text->title
-                                 : std::holds_alternative<client::VideoContent>(zone.content)  ? "video"
-                                 : std::holds_alternative<client::LyricsContent>(zone.content) ? "lyrics"
-                                                                                               : "file";
+        const std::string word = text != nullptr                                                 ? text->title
+                                 : std::holds_alternative<client::QuestionContent>(zone.content) ? "question"
+                                 : std::holds_alternative<client::VideoContent>(zone.content)    ? "video"
+                                 : std::holds_alternative<client::LyricsContent>(zone.content)   ? "lyrics"
+                                                                                                 : "file";
         words += (words.empty() ? "" : "+") + word;
     }
     return words.empty() ? "black" : words;
@@ -142,6 +143,20 @@ TEST_F(RoomScreensTest, ShowsMessages) {
     EXPECT_EQ(shows(), "Bar:Quiz at nine Stage:Quiz at nine");
     room_.screens->end_messages();
     EXPECT_EQ(shows(), "Bar:Venue Stage:Venue");
+}
+
+/// The quiz replaces the choices of the staff, but not a black screen and not a message.
+TEST_F(RoomScreensTest, ShowsTheQuiz) {
+    room_.pair("Bar");
+    room_.pair("Stage");
+    ASSERT_TRUE(room_.screens->choose("Stage", {ScreenShow::black, {}}).ok());
+    room_.screens->set_quiz(client::QuestionContent{"Question 1 of 2", "Name it", {"A", "B"}});
+    EXPECT_EQ(shows(), "Bar:question Stage:black");
+    room_.screens->send({"Taxi", ""}, "", 5000);
+    EXPECT_EQ(shows(), "Bar:Taxi Stage:Taxi");
+    EXPECT_EQ(shows(5000), "Bar:question Stage:black");
+    room_.screens->set_quiz(std::nullopt);
+    EXPECT_EQ(shows(), "Bar:Venue Stage:black");
 }
 
 /// The test song plays for its time, and a song of the program ends it.

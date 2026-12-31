@@ -219,6 +219,13 @@ void RoomScreens::set_playing(std::optional<client::TextContent> playing) {
     send_changes();
 }
 
+/// The song and the choices stay as they are below the quiz.
+void RoomScreens::set_quiz(std::optional<client::ZoneContent> quiz) {
+    const std::lock_guard lock(mutex_);
+    quiz_ = std::move(quiz);
+    send_changes();
+}
+
 /// Keeps the time for the end of the test song.
 void RoomScreens::set_song(const client::SongTime& song) {
     const std::lock_guard lock(mutex_);
@@ -295,16 +302,19 @@ const ScreenChoice& RoomScreens::choice_of(const std::string& screen) const {
 /// Looks for each source in the order of its priority.
 std::vector<client::ScreenZone> RoomScreens::zones_of(const std::string& screen) const {
     if (names_end_ms_ != 0) {
-        return message_zones({screen, scene_.name});
+        return full_screen(client::TextContent{screen, scene_.name});
     }
     if (black_) {
         return {};
     }
     if (const auto found = messages_.find(screen); found != messages_.end()) {
-        return message_zones(found->second.text);
+        return full_screen(found->second.text);
     }
     if (for_all_) {
-        return message_zones(for_all_->text);
+        return full_screen(for_all_->text);
+    }
+    if (quiz_ && choice_of(screen).show != ScreenShow::black) {
+        return full_screen(*quiz_);
     }
     if (!test_) {
         return screen_zones(choice_of(screen), scene_);

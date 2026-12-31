@@ -279,7 +279,29 @@ Result<void> QuizStore::change_question(NightId night, QuizQuestionId question, 
     return batch.value().commit();
 }
 
-/// The other columns do not change after the question is made.
+/// The place, the state and the times do not change.
+Result<void> QuizStore::set_question(const QuizQuestion& question) {
+    if (auto ok = check_question(question); !ok) {
+        return ok;
+    }
+    return change_question(question.night, question.id, [&](const QuizQuestion& old) -> Result<void> {
+        if (old.state != QuizState::ready) {
+            return fail(ErrorCode::conflict, "The guests saw this question.");
+        }
+        std::array<std::string, max_choices> choices;
+        std::ranges::copy(question.choices, choices.begin());
+        return change_row(question.night,
+                          "UPDATE venue_quiz_question SET kind = ?, question_text = ?, choice_1 = ?, choice_2 = ?, "
+                          "choice_3 = ?, choice_4 = ?, right_choice = ?, track_id = ?, song_title = ?, "
+                          "song_artist = ?, from_ms = ?, to_ms = ?, answer_ms = ? WHERE id = ? AND night_id = ?",
+                          {enum_value(question.kind), question.text, choices[0], choices[1], choices[2], choices[3],
+                           question.right, question.clip.track, question.clip.title, question.clip.artist,
+                           question.clip.from_ms, question.clip.to_ms, question.answer_ms, question.id, question.night},
+                          no_question);
+    });
+}
+
+/// The other columns do not change with the state.
 Result<void> QuizStore::write_state(const QuizQuestion& q) {
     return change_row(
         q.night, "UPDATE venue_quiz_question SET state = ?, opens_ms = ?, closes_ms = ? WHERE id = ? AND night_id = ?",

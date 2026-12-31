@@ -20,6 +20,10 @@ ScreenLayout full_layout() {
         {window, LyricsContent{{{{{"Hello", 1.0}, {"world", 1.5}}, 2.0}, {{{"Again", 3.25}}, 4.0}}}},
         {window, SongFileContent{{MediaPlace::program, "0a1b.cdg"}}},
         {{}, TextContent{"Next: Ana", "Song \"One\""}},
+        {{},
+         QuestionContent{
+             "Question 1", "Name it", {"A", "B", "C"}, 1'790'000'000'123'456'789, 1'790'000'015'123'456'789}},
+        {{}, QuestionContent{"Question 2", "Which?", {"A", "B"}, 5, 9, 1, {3, 14}}},
     };
     layout.prepare = {{MediaPlace::program, "77aa.mp4"}};
     return layout;
@@ -77,6 +81,12 @@ TEST(ScreenMessage, Mistakes) {
              R"({"kind":"lyrics","lines":[{"end":3,"words":[["2","x"]]}]})",
              R"({"kind":"lyrics","lines":[{"words":[]}]})",
              R"({"kind":"lyrics","lines":[5]})",
+             R"({"kind":"question","choices":["a","b","c","d","e"]})",
+             R"({"kind":"question","choices":["a",5]})",
+             R"({"kind":"question","choices":["a","b"],"right":2})",
+             R"({"kind":"question","choices":["a","b"],"right":-1})",
+             R"({"kind":"question","choices":["a","b"],"right":0,"counts":[1,-1]})",
+             R"({"kind":"question","choices":["a","b"],"opens":"now"})",
          }) {
         const auto message = R"({"type":"layout","zones":[{"area":[0,0,1,1],"content":)" + std::string(content) + "}]}";
         EXPECT_FALSE(read_screen_message(message).ok()) << message;

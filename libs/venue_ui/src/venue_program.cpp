@@ -10,6 +10,7 @@
 #include <deckcast/db/profile.hpp>
 #include <deckcast/library/song_requests.hpp>
 #include <deckcast/net/local_service.hpp>
+#include <deckcast/server/live.hpp>
 
 #include <charconv>
 #include <chrono>
@@ -19,6 +20,10 @@
 namespace dc::venue_ui {
 
 namespace {
+
+/// The seconds between two ticks: while the quiz runs, and at other times.
+constexpr f64 quiz_tick_s = 0.1;
+constexpr f64 quiet_tick_s = 1.0;
 
 /// The start of the keys in the settings file.
 constexpr const char* guest_prefix = "guests";
@@ -46,7 +51,7 @@ u32 color_of(ui::Product product) {
 VenueWindow::VenueWindow(ui::Root& root, app::Post post, const VenueProgramInfo& info, VenueServices& services)
     : MainWindow(root, std::move(post)), services_(services) {
     const std::vector<std::pair<const char*, const char*>> pages{
-        {"view.night", "Night"}, {"view.guests", "Guests"}, {"view.screens", "Screens"}};
+        {"view.night", "Night"}, {"view.guests", "Guests"}, {"view.quiz", "Quiz"}, {"view.screens", "Screens"}};
     std::vector<std::string> ids;
     for (const auto& [id, label] : pages) {
         add_command({.id = id,
@@ -57,9 +62,10 @@ VenueWindow::VenueWindow(ui::Root& root, app::Post post, const VenueProgramInfo&
     }
     add_app_commands("Exit", info.application.title);
     add_lock_commands();
-    add_menus({{"File", {"app.settings", "-", "app.lock", "-", "app.exit"}},
-               {"View", {"view.night", "view.guests", "view.screens", "-", "app.full_screen", mode_menu()}},
-               {"Help", {"app.about"}}});
+    add_menus(
+        {{"File", {"app.settings", "-", "app.lock", "-", "app.exit"}},
+         {"View", {"view.night", "view.guests", "view.quiz", "view.screens", "-", "app.full_screen", mode_menu()}},
+         {"Help", {"app.about"}}});
     auto& tabs = add_header().emplace<app::PageTabs>(commands(), ids);
     use_navigation(tabs);
     auto& stack = add_body<app::PageStack>();
@@ -67,8 +73,9 @@ VenueWindow::VenueWindow(ui::Root& root, app::Post post, const VenueProgramInfo&
     use_pages(stack);
     ui::Stack& night = stack.add_page();
     ui::Stack& guests = stack.add_page();
+    ui::Stack& quiz = stack.add_page();
     ui::Stack& screens = stack.add_page();
-    add_night_pages(info, night, guests);
+    add_night_pages(info, night, guests, quiz);
 
     venue_screens::ScreenService* service = services_.screens.get();
     if (service != nullptr) {
@@ -83,13 +90,14 @@ VenueWindow::VenueWindow(ui::Root& root, app::Post post, const VenueProgramInfo&
                    open ? "Address for the screens: " + computer_name() + ":" + std::to_string(service->port()) : "");
     show_page(0);
     show_guest_state();
-    start_ticks(1.0);
+    start_ticks(quiet_tick_s);
 }
 
-/// Both pages use the database, so one problem closes both. A new message goes to the screens at once.
-void VenueWindow::add_night_pages(const VenueProgramInfo& info, ui::Stack& night, ui::Stack& guests) {
-    if (services_.nights == nullptr || services_.phones.guests == nullptr || services_.phones.requests == nullptr) {
-        for (ui::Stack* page : {&night, &guests}) {
+/// All the pages use the database, so one problem closes them. A new message goes to the screens at once.
+void VenueWindow::add_night_pages(const VenueProgramInfo& info, ui::Stack& night, ui::Stack& guests, ui::Stack& quiz) {
+    if (services_.nights == nullptr || services_.phones.guests == nullptr || services_.phones.requests == nullptr ||
+        services_.quiz == nullptr) {
+        for (ui::Stack* page : {&night, &guests, &quiz}) {
             app::fill_plan_page(*page, "The database does not open", services_.database_problem,
                                 "Correct the problem, then start " + info.name + " again.");
         }
@@ -121,12 +129,47 @@ void VenueWindow::add_night_pages(const VenueProgramInfo& info, ui::Stack& night
                                  s64 ends_ms) { screens.send({message.text, message.name}, {}, ends_ms); },
                       [&screens] { screens.end_messages(); });
         guests_->link().on_view([this](const GuestInbox& inbox) { rota_->update(inbox, now_ms()); });
+        quiz_screen_.emplace(
+            [&screens](std::optional<client::ZoneContent> content) { screens.set_quiz(std::move(content)); });
     }
+    add_quiz_page(quiz);
 }
 
-/// Works on each page, because it also ends the messages on the screens.
+/// The programs have no player yet, so the questions have no sound. A new view shows on the screens at once.
+void VenueWindow::add_quiz_page(ui::Stack& column) {
+    QuizPage::Options options;
+    options.now = now_ms;
+    options.phones_on = [this] { return guests_->settings().quiz_on; };
+    options.block = [this](venue::NightId night, venue::PhoneId phone) { guests_->link().block(night, phone); };
+    quiz_ = std::make_unique<QuizPage>(root_, column, post_, std::move(services_.quiz), std::move(options));
+    quiz_->link().on_view([this](const QuizView& /*view*/) { show_quiz(now_ms()); });
+}
+
+/// The page made the picture before this call.
+void VenueWindow::show_quiz(s64 now) {
+    const bool active = quiz_->picture().has_value();
+    if (quiz_screen_) {
+        quiz_screen_->update(quiz_->picture(), now, server::live_time_ns());
+    }
+    if (rota_) {
+        rota_->set_held(active, now);
+    }
+    start_ticks(active || quiz_->view().hosting ? quiz_tick_s : quiet_tick_s);
+}
+
+/// Works on each page, because it also ends the messages on the screens. The other pages keep their one second while
+/// the quiz needs more ticks.
 void VenueWindow::on_tick() {
     const s64 now = now_ms();
+    if (quiz_) {
+        const bool fast = quiz_->picture().has_value() || quiz_->view().hosting;
+        quiz_->tick();
+        show_quiz(now);
+        if (fast && now >= ticked_ms_ && now - ticked_ms_ < 1000) {
+            return;
+        }
+    }
+    ticked_ms_ = now;
     if (night_ && guests_) {
         night_->tick();
         follow_night(now);
@@ -151,6 +194,7 @@ void VenueWindow::follow_night(s64 now) {
     }
     if (id != tonight_) {
         guests_->show_night(id);
+        quiz_->show_night(id);
     }
     tonight_ = id;
     venue_ = venue;
@@ -207,7 +251,8 @@ bool VenueProgram::on_option(const std::string& option, app::Arguments& rest) {
     return true;
 }
 
-/// The page of the night, the messages and the requests each have a connection, because each has a worker thread.
+/// The page of the night, the messages, the requests and the quiz each have a connection, because each has a worker
+/// thread.
 Result<void> VenueProgram::open_stores(const db::Config& database) {
     const std::string app = ui::to_string(info_.application.product);
     auto nights = venue::NightStore::open(database, app);
@@ -222,7 +267,12 @@ Result<void> VenueProgram::open_stores(const db::Config& database) {
     if (!requests) {
         return requests.error();
     }
+    auto quiz = venue::QuizStore::open(database, app);
+    if (!quiz) {
+        return quiz.error();
+    }
     services_.nights = std::move(nights).value();
+    services_.quiz = std::move(quiz).value();
     services_.phones = {std::move(guests).value(), std::move(requests).value()};
     return {};
 }

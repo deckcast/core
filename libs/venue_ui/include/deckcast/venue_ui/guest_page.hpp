@@ -54,7 +54,9 @@ public:
     /// Approves or declines a message. A message that a second person changed first gives ErrorCode::conflict.
     void answer(const venue::GuestMessage& message, venue::TextState state);
     /// Blocks the phone of a message.
-    void block(const venue::GuestMessage& message);
+    void block(const venue::GuestMessage& message) { block(message.night, message.phone); }
+    /// Blocks a phone in a night, for example the phone of a player of the quiz.
+    void block(venue::NightId night, venue::PhoneId phone);
 
 protected:
     /// Gives the connection of the messages.
@@ -82,6 +84,7 @@ public:
         std::function<void(const venue::GuestSettings&)> save;  ///< Uses and saves the new settings.
         bool has_songs{true};          ///< Guests can request songs. Without them, the page has no fields for them.
         bool has_songs_to_sing{true};  ///< Guests can select a song to sing.
+        bool has_quiz{true};           ///< The program shows the quiz on the phones.
     };
 
     /// Builds the page in a column.

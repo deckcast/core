@@ -49,8 +49,9 @@ struct RoomView {
 
 /// Decides what each screen shows, and sends a picture only when it changes.
 ///
-/// Four things can give the picture of a screen. The first one that is there wins: the name of the screen (see
-/// show_names()), the black picture of set_black(), a message of the staff, and the choice for the screen.
+/// Five things can give the picture of a screen. The first one that is there wins: the name of the screen (see
+/// show_names()), the black picture of set_black(), a message of the staff, the quiz of set_quiz(), and the choice for
+/// the screen. A screen with the choice ScreenShow::black does not show the quiz.
 ///
 /// The functions with a Result use the database or a file. Call them from one thread at a time, and not from the
 /// thread of the window. All the other functions are safe on each thread and are fast.
@@ -84,6 +85,8 @@ public:
     void set_lyrics(std::optional<client::ZoneContent> lyrics, std::vector<client::ScreenMedia> prepare = {});
     /// Changes the text for ScreenShow::playing.
     void set_playing(std::optional<client::TextContent> playing);
+    /// Shows a question or a text of the quiz on the full screen, in place of the choices. No value ends the quiz.
+    void set_quiz(std::optional<client::ZoneContent> quiz);
     /// Tells the screens that the song starts, stops or jumps.
     void set_song(const client::SongTime& song);
 
@@ -149,7 +152,8 @@ private:
     s64 test_ends_ms_{0};
     std::optional<Message> for_all_;
     std::map<std::string, Message, std::less<>> messages_;
-    s64 names_end_ms_{0};  ///< The end of the names, or 0.
+    std::optional<client::ZoneContent> quiz_;  ///< The quiz while it runs.
+    s64 names_end_ms_{0};                      ///< The end of the names, or 0.
     bool black_{false};
     std::vector<Known> known_;
     std::map<s64, client::ScreenLayout> sent_;  ///< The last picture of each screen, by its ID.

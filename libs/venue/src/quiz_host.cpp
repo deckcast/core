@@ -30,7 +30,8 @@ void QuizHost::stop_song(s64 fade_ms) {
     }
 }
 
-/// Loads before it writes, so that a file that does not open changes nothing.
+/// Loads before it writes, so that a file that does not open changes nothing. The fade of a sound device can end a
+/// little late, and a player does not load a song while it plays.
 Result<void> QuizHost::ask(NightId night, QuizQuestionId question, s64 now_ms) {
     if (question_ && question_->state == QuizState::asked) {
         return fail(ErrorCode::conflict, "The guests answer a question now.");
@@ -43,6 +44,7 @@ Result<void> QuizHost::ask(NightId night, QuizQuestionId question, s64 now_ms) {
     if (found == nullptr) {
         return fail(ErrorCode::not_found, "The question is not in the night.");
     }
+    has_song_ = std::exchange(fades_, false) || has_song_;
     stop_song(0);
     if (auto loaded = load(*found); !loaded) {
         return loaded;
@@ -98,14 +100,30 @@ Result<QuizStep> QuizHost::update(s64 now_ms) {
         return QuizStep::none;
     }
     if (now_ms >= next_ms_ - times_.fade_ms) {
+        fades_ = fades_ || has_song_;
         stop_song(times_.fade_ms);
     }
     return now_ms >= next_ms_ ? go_on(now_ms) : Result<QuizStep>(QuizStep::none);
 }
 
+/// Has the same order as update(). The end of the song comes before the next question.
+std::optional<s64> QuizHost::due_ms() const noexcept {
+    if (!question_) {
+        return std::nullopt;
+    }
+    if (question_->state == QuizState::asked) {
+        return opened_ ? question_->closes_ms : question_->opens_ms;
+    }
+    if (paused_) {
+        return std::nullopt;
+    }
+    return has_song_ ? next_ms_ - times_.fade_ms : next_ms_;
+}
+
 /// Forgets the question after an error, so that the error does not come again with each call.
 Result<QuizStep> QuizHost::go_on(s64 now_ms) {
     const auto asked = ask_next(question_->night, question_->round, now_ms);
+    fades_ = false;
     if (asked) {
         return QuizStep::asked;
     }
@@ -162,6 +180,7 @@ Result<void> QuizHost::skip(s64 now_ms) {
 
 /// Stops the sound also when the database gives an error.
 Result<void> QuizHost::stop() {
+    fades_ = false;
     stop_song(times_.fade_ms);
     const auto last = std::exchange(question_, std::nullopt);
     return last && last->state == QuizState::asked ? store_.skip(last->night, last->id) : Result<void>{};

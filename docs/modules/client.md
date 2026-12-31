@@ -135,6 +135,7 @@ A layout can also have `prepare`: a list of files that a later layout needs, for
 | `song-file` | `file`: a karaoke video or a `.cdg` file that follows the song |
 | `lyrics` | `lines` with their words and times. The screen draws them |
 | `text` | `title` and `text` |
+| `question` | A quiz question: `title`, `text`, up to 4 `choices`, and `opens` and `closes` on the [shared clock](#shared-clock). Before `opens`, the screen shows only the title and a count-down. `right` is the index of the right answer and `counts` the number of guests for each answer. While `right` is absent, the answer is a secret |
 
 A video or a file has one of three places:
 

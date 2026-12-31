@@ -33,13 +33,17 @@ public:
     /// were on the screens before the program started.
     void update(const GuestInbox& inbox, s64 now_ms);
 
+    /// Keeps the messages back while the quiz is on the screens, or lets them go on. A message that shows goes away,
+    /// and gets its full time later.
+    void set_held(bool held, s64 now_ms);
+
     /// Shows the next message when the time of the last one is over. Call it each second.
     void tick(s64 now_ms);
 
 private:
     /// The message on the screens.
     struct Current {
-        venue::GuestMessageId id{0};
+        venue::GuestMessage message;
         s64 ends_ms{0};
     };
 
@@ -49,6 +53,7 @@ private:
     std::vector<venue::GuestMessageId> seen_;   ///< The approved messages that were in a list.
     std::vector<venue::GuestMessage> waiting_;  ///< The messages that did not show yet, the next one first.
     std::optional<Current> current_;
+    bool held_{false};
 };
 
 }  // namespace dc::venue_ui
