@@ -5,12 +5,16 @@
 
 const base = "/tonight";
 const pollMs = 5000;
+const quizPollMs = 1000; // During a quiz, so that the phones follow the host.
 const element = (id) => document.getElementById(id);
 
-const tabNames = { songs: "Songs", singing: "Sing", messages: "Message", played: "Played" };
+const tabNames = { songs: "Songs", singing: "Sing", messages: "Message", quiz: "Quiz", played: "Played" };
 let state = null; // The last state from the server.
 let tab = null; // The part that shows.
 let afterName = null; // The action that waits for a name.
+let quizTimer = 0; // The next read of the state for the quiz.
+let quizEnds = 0; // When the time to answer is over, on the clock of the phone.
+let hadQuiz = false; // The last state had a quiz.
 let searchNumber = 0; // The last search, so that an old answer does not replace a new one.
 
 // Gives a waiting time in words.
@@ -23,6 +27,9 @@ function minutes(ms) {
 function answerText(answer, wait) {
   const later = wait > 0 ? ` Try again in ${minutes(wait)}.` : "";
   const part = { singing: "Your song is in the list.", messages: "The staff has your message." };
+  if (tab === "quiz" && answer === "already") return "Your first answer counts.";
+  if (tab === "quiz" && answer === "closed") return "The time is over.";
+  if (tab === "quiz" && answer === "not_in_list") return "This question is over.";
   switch (answer) {
     case "done": return part[tab] || "The DJ has your song.";
     case "voted": return "Your vote is in.";
@@ -70,7 +77,9 @@ async function act(method, path, body) {
       return false;
     }
     const good = answer === "done" || answer === "voted";
-    notice(method === "DELETE" && good ? "Your song is out of the list." : answerText(answer, wait), !good);
+    // The quiz tells it below the answers, where it does not move the buttons.
+    if (path === "/quiz" && good) notice("");
+    else notice(method === "DELETE" && good ? "Your song is out of the list." : answerText(answer, wait), !good);
     await refresh();
     return good;
   } catch {
@@ -132,8 +141,13 @@ function showNow() {
 
 // Shows the buttons of the parts that the venue uses.
 function showTabs() {
-  const parts = Object.keys(tabNames).filter((name) => name === "played" || state.parts[name].on);
-  if (!parts.includes(tab)) tab = parts.find((name) => name !== "played" && state.parts[name].open) || parts[0];
+  const has = (name) => name === "played" || (name === "quiz" ? Boolean(state.quiz) : state.parts[name].on);
+  const parts = Object.keys(tabNames).filter(has);
+  // A new quiz opens its part, but not while the guest types.
+  const typing = document.activeElement.matches("input, textarea") && document.activeElement.value !== "";
+  if (state.quiz && !hadQuiz && !typing) tab = "quiz";
+  hadQuiz = Boolean(state.quiz);
+  if (!parts.includes(tab)) tab = parts.find((name) => name !== "played" && name !== "quiz" && state.parts[name].open) || parts[0];
   const key = JSON.stringify([parts, tab]);
   const nav = element("tabs");
   if (nav.dataset.shown !== key) {
@@ -155,6 +169,73 @@ function showTabs() {
   }
 }
 
+// Shows the time that is left to answer.
+function showQuizTime() {
+  const quiz = state && state.quiz;
+  element("quiz-time").value = quiz && quiz.phase === "open" ? Math.max(0, (quizEnds - performance.now()) / quiz.time_ms) : 0;
+}
+
+// Gives the text below the answers.
+function quizResult(quiz) {
+  if (quiz.phase === "ready") return "Get ready.";
+  if (quiz.phase === "open") return quiz.mine === null ? "" : "Your answer is in.";
+  if (quiz.phase === "time_up") return quiz.mine === null ? "The time is over." : "The time is over. Wait for the answer.";
+  if (quiz.mine === null) return `The answer is ${quiz.choices[quiz.right]}.`;
+  return quiz.mine === quiz.right ? `Right! ${quiz.gained} points.` : `No, it is ${quiz.choices[quiz.right]}.`;
+}
+
+// Shows the question with a button for each answer.
+function showQuiz() {
+  const quiz = state.quiz;
+  element("quiz").hidden = tab !== "quiz" || !quiz;
+  if (!quiz) return;
+  element("quiz-label").textContent = `Question ${quiz.number} of ${quiz.of}`;
+  element("quiz-text").textContent = quiz.text || "The next question starts soon";
+  element("quiz-time").hidden = quiz.phase !== "open";
+  element("quiz-result").textContent = quizResult(quiz);
+  element("quiz-points").textContent = quiz.place > 0
+    ? `You have ${quiz.points} points. Place ${quiz.place} of ${quiz.players}.` : "";
+  showQuizTime();
+  const box = element("quiz-choices");
+  const shown = JSON.stringify([quiz.id, quiz.phase, quiz.mine]);
+  if (box.dataset.shown !== shown) {
+    box.dataset.shown = shown;
+    box.replaceChildren(...(quiz.choices || []).map((text, index) => {
+      const button = document.createElement("button");
+      button.type = "button";
+      button.textContent = text;
+      button.className = `choice-${index}`;
+      button.setAttribute("aria-pressed", String(index === quiz.mine));
+      button.disabled = quiz.phase !== "open" || quiz.mine !== null;
+      if (quiz.phase === "shown") {
+        button.classList.toggle("right", index === quiz.right);
+        if (index === quiz.right) button.setAttribute("aria-label", `${text}, the right answer`);
+      }
+      button.addEventListener("click", async () => {
+        for (const other of box.children) other.disabled = true;
+        // The buttons come back when the answer did not arrive.
+        if (!await act("POST", "/quiz", { question: quiz.id, choice: index })) {
+          delete box.dataset.shown;
+          showQuiz();
+        }
+      });
+      return button;
+    }));
+  }
+  // A guest gives the name before the question, so that it costs no time.
+  if (tab === "quiz" && state.ask_name && !state.name && !state.blocked) element("name-form").hidden = false;
+}
+
+// Reads the state again when the question changes for all the phones. The small delay at random keeps the phones apart.
+function planQuiz() {
+  clearTimeout(quizTimer);
+  const quiz = state.quiz;
+  if (!quiz) return;
+  if (quiz.phase === "open") quizEnds = performance.now() + quiz.left_ms;
+  const next = quiz.phase === "ready" ? quiz.starts_in_ms : quizPollMs;
+  quizTimer = setTimeout(() => { if (!document.hidden) refresh(); }, Math.min(next, quizPollMs) + Math.random() * 100);
+}
+
 // Shows the complete state.
 function show() {
   document.title = `${state.venue} tonight`;
@@ -165,6 +246,7 @@ function show() {
   const isFind = tab === "songs" || tab === "singing";
   element("find").hidden = !isFind;
   element("message-form").hidden = tab !== "messages";
+  showQuiz();
   element("played").hidden = tab !== "played";
   element("requests-box").hidden = tab !== "songs" || state.requests.length === 0;
   element("turns-box").hidden = tab !== "singing" || state.turns.length === 0;
@@ -181,6 +263,7 @@ async function refresh() {
   try {
     state = await call("GET", "/state");
     element("offline").hidden = true;
+    planQuiz();
     show();
   } catch {
     element("offline").hidden = false;
@@ -232,6 +315,7 @@ element("message-form").addEventListener("submit", async (event) => {
   if (await act("POST", "/messages", { text: element("message").value })) element("message").value = "";
 });
 
+setInterval(showQuizTime, 200);
 // A page in the background does not ask, so that the phone saves its battery.
 setInterval(() => { if (!document.hidden) refresh(); }, pollMs);
 document.addEventListener("visibilitychange", () => { if (!document.hidden) refresh(); });

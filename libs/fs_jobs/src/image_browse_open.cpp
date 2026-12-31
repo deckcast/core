@@ -26,6 +26,7 @@
 #include <deckcast/fs/ntfs_reader.hpp>
 #include <deckcast/fs/opera.hpp>
 #include <deckcast/fs/partition.hpp>
+#include <deckcast/fs/qdos.hpp>
 #include <deckcast/fs/session_scan.hpp>
 #include <deckcast/fs/track_volume.hpp>
 #include <deckcast/fs/udf_reader.hpp>
@@ -548,8 +549,8 @@ Result<void> ImageBrowser::open_disk_volume(const BrowseOptions& options, const 
     auto table = fs::read_partitions(*source_);
     if (!table.ok() || table.value().scheme == fs::PartitionScheme::none) {
         if (fs::has_fat(*source_) || fs::has_ntfs(*source_) || fs::has_exfat(*source_) || fs::has_ensoniq(*source_) ||
-            fs::has_emu_e4(*source_) || fs::has_akai(*source_) || fs::has_amiga(*source_) || fs::has_adfs(*source_) ||
-            fs::detect_cpm_format(*source_).ok()) {
+            fs::has_emu_e4(*source_) || fs::has_akai(*source_) || fs::has_qdos(*source_) || fs::has_amiga(*source_) ||
+            fs::has_adfs(*source_) || fs::detect_cpm_format(*source_).ok()) {
             return open_part_volume(nullptr);
         }
         return why;
@@ -723,6 +724,15 @@ Result<void> ImageBrowser::open_part_volume(std::unique_ptr<fs::BlockSource> par
             });
         };
         volume_ = std::make_unique<SampleFoldersVolume>(std::move(volume_), opener);
+        return {};
+    }
+    if (fs::has_qdos(source)) {
+        if (auto kept = keep(fs::open_qdos(source), BrowseFileSystem::qdos); !kept.ok()) {
+            return kept;
+        }
+        // Each voice also shows as a WAV file.
+        volume_ = std::make_unique<SampleFoldersVolume>(std::move(volume_), detail::open_cmi_bank,
+                                                        SampleFoldersVolume::SingleSample::file);
         return {};
     }
     if (fs::has_akai(source)) {

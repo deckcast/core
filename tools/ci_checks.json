@@ -105,6 +105,7 @@
     ],
     "hfe": [
       "libs/fs/*/hfe.*",
+      "libs/fs/src/sector_grid.*",
       "tools/hfe_check.py"
     ],
     "fat": [

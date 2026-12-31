@@ -103,6 +103,49 @@ Json played_json(const PlayedSong& song) {
     return {{"title", song.title}, {"artist", song.artist}, {"by", song.by}, {"at_ms", song.at_ms}};
 }
 
+/// Gives the quiz for one phone, or null when there is no quiz now. A phone gets the question only when it opens, and
+/// the right answer only when it shows, because a guest can read all that the server sends.
+Json quiz_json(const venue::QuizPlan& plan, const venue::QuizTable& table, const std::optional<venue::QuizAnswer>& mine,
+               venue::PhoneId phone, s64 now_ms) {
+    const venue::QuizQuestion* q = plan.on_screen(now_ms);
+    if (q == nullptr) {
+        return nullptr;
+    }
+    const auto round = plan.questions_of(q->round);
+    const venue::QuizPhase phase = q->phase(now_ms);
+    Json out{{"id", q->id}, {"number", q - round.data() + 1}, {"of", round.size()}, {"mine", nullptr}};
+    if (mine) {
+        out["mine"] = mine->choice;
+    }
+    if (phase != venue::QuizPhase::get_ready) {
+        out["text"] = q->text;
+        out["choices"] = q->choices;
+    }
+    switch (phase) {
+        case venue::QuizPhase::get_ready:
+            out["phase"] = "ready";
+            out["starts_in_ms"] = q->opens_ms - now_ms;
+            break;
+        case venue::QuizPhase::open:
+            out["phase"] = "open";
+            out["left_ms"] = q->closes_ms - now_ms;
+            out["time_ms"] = q->closes_ms - q->opens_ms;
+            break;
+        case venue::QuizPhase::shown:
+            out["phase"] = "shown";
+            out["right"] = q->right;
+            break;
+        case venue::QuizPhase::waiting:
+        case venue::QuizPhase::time_up: out["phase"] = "time_up"; break;
+    }
+    const venue::QuizPlace* place = table.of(phone);
+    out["players"] = table.places.size();
+    out["place"] = place != nullptr ? place->place : 0;
+    out["points"] = place != nullptr ? place->points : 0;
+    out["gained"] = place != nullptr ? place->gained : 0;
+    return out;
+}
+
 /// Makes a route that all persons can use.
 server::Route open_route(const char* method, std::string_view end, server::Handler handler) {
     server::Route route;
@@ -179,7 +222,8 @@ void GuestSite::add_routes(server::Router& router) {
         .add(open_route("POST", "/votes", act(&GuestSite::vote)))
         .add(open_route("POST", "/singing", act(&GuestSite::sign_up)))
         .add(open_route("DELETE", "/singing/{id}", act(&GuestSite::withdraw)))
-        .add(open_route("POST", "/messages", act(&GuestSite::send)));
+        .add(open_route("POST", "/messages", act(&GuestSite::send)))
+        .add(open_route("POST", "/quiz", act(&GuestSite::answer)));
 }
 
 /// Keeps a limited number of songs.
@@ -325,6 +369,13 @@ Result<GuestReply> GuestSite::send(const GuestPhone& phone, const Body& body, s6
     return from_.desk.messages.send(phone, body.text("text"), now_ms);
 }
 
+/// The rules test the question, the choice and the time.
+Result<GuestReply> GuestSite::answer(const GuestPhone& phone, const Body& body, s64 now_ms) {
+    const auto choice = body.json.find("choice");
+    const bool is_number = choice != body.json.end() && choice->is_number_integer();
+    return from_.desk.quiz.answer(phone, body.number("question"), is_number ? choice->get<s64>() : -1, now_ms);
+}
+
 /// 200 phones read the page again and again, so the lists come from the database once a second for all of them.
 Result<void> GuestSite::refresh(s64 now_ms) {
     if (shared_.read_ms != 0 && now_ms - shared_.read_ms < shared_ms && now_ms >= shared_.read_ms) {
@@ -338,7 +389,20 @@ Result<void> GuestSite::refresh(s64 now_ms) {
     if (!singers) {
         return singers.error();
     }
-    shared_ = {now_ms, std::move(requests).value(), std::move(singers).value()};
+    auto quiz = from_.quiz.plan(from_.desk.night());
+    if (!quiz) {
+        return quiz.error();
+    }
+    venue::QuizTable table;
+    if (quiz.value().on_screen(now_ms) != nullptr) {
+        auto points = from_.quiz.table(from_.desk.night(), quiz.value());
+        if (!points) {
+            return points.error();
+        }
+        table = std::move(points).value();
+    }
+    shared_ = {now_ms, std::move(requests).value(), std::move(singers).value(), std::move(quiz).value(),
+               std::move(table)};
     return {};
 }
 
@@ -438,6 +502,20 @@ HttpReply GuestSite::state(const HttpRequest& request) {
                                     {"wait_ms", turn.wait_ms},
                                     {"in_time", turn.in_time}});
         }
+    }
+    const venue::QuizQuestion* question =
+        from_.desk.quiz.hours().open_at(now_ms) ? shared_.quiz.on_screen(now_ms) : nullptr;
+    out["quiz"] = nullptr;
+    if (question != nullptr) {
+        std::optional<venue::QuizAnswer> mine;
+        if (known.value()) {
+            auto found = from_.quiz.answer_of(question->id, phone.id);
+            if (!found) {
+                return HttpReply::error(found.error());
+            }
+            mine = std::move(found).value();
+        }
+        out["quiz"] = quiz_json(shared_.quiz, shared_.table, mine, phone.id, now_ms);
     }
     out["played"] = Json::array();
     for (const PlayedSong& song : played_) {

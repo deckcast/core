@@ -13,6 +13,7 @@
 #include <deckcast/server/router.hpp>
 #include <deckcast/venue/guest_desk.hpp>
 #include <deckcast/venue/guest_store.hpp>
+#include <deckcast/venue/quiz_store.hpp>
 #include <deckcast/venue/singer_store.hpp>
 #include <deckcast/venue/song_pool.hpp>
 #include <deckcast/venue_web/guest_site.hpp>
@@ -59,6 +60,7 @@ private:
         std::unique_ptr<venue::GuestStore> guests;
         std::unique_ptr<library::RequestStore> requests;
         std::unique_ptr<venue::SingerStore> singers;
+        std::unique_ptr<venue::QuizStore> quiz;
     };
 
     /// Keeps the stores and the songs.

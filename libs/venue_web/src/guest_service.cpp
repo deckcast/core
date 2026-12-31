@@ -20,7 +20,12 @@ Result<std::unique_ptr<GuestService>> GuestService::open(const db::Config& datab
     if (!singers) {
         return singers.error();
     }
-    Stores stores{std::move(guests).value(), std::move(requests).value(), std::move(singers).value()};
+    auto quiz = venue::QuizStore::open(database, options.app);
+    if (!quiz) {
+        return quiz.error();
+    }
+    Stores stores{std::move(guests).value(), std::move(requests).value(), std::move(singers).value(),
+                  std::move(quiz).value()};
     return std::unique_ptr<GuestService>(new GuestService(std::move(stores), std::move(options)));
 }
 
@@ -29,8 +34,9 @@ GuestService::GuestService(Stores stores, Options options)
     : stores_(std::move(stores)),
       songs_(std::move(options.songs)),
       songs_to_sing_(std::move(options.songs_to_sing)),
-      desk_(0, {*stores_.guests, *stores_.requests, *stores_.singers, songs_, songs_to_sing_}),
-      site_({desk_, *stores_.requests, *stores_.singers, songs_, songs_to_sing_}, std::move(options.site)) {
+      desk_(0, {*stores_.guests, *stores_.requests, *stores_.singers, *stores_.quiz, songs_, songs_to_sing_}),
+      site_({desk_, *stores_.requests, *stores_.singers, *stores_.quiz, songs_, songs_to_sing_},
+            std::move(options.site)) {
     apply({});
 }
 

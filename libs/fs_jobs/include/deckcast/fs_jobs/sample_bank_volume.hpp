@@ -6,7 +6,8 @@
 /// Shows sample banks of core (formats::SampleBank: an E-mu bank, an SP-12 disk, an Ensoniq instrument or another
 /// sampler format) as folders of WAV files, so that the image browser, Explore, the preview and the extract work on
 /// sampler disks as on other file systems. Each sample is the file "<number, 3 digits> <name>.wav": 16-bit PCM with
-/// the rate and the channels of the sample, and a "smpl" chunk when the sample has a loop. The values are as stored.
+/// the rate and the channels of the sample, and a "smpl" chunk when the sample has a loop or a root key that is not
+/// middle C. The values are as stored.
 ///
 /// BankWavFiles keeps the WAV files of one bank. SampleBankVolume shows one bank as the root folder (an SP-12 disk).
 /// SampleFoldersVolume wraps the volume of a disk (an Ensoniq disk) and adds a folder of WAV files next to each file
@@ -21,6 +22,7 @@
 #include <map>
 #include <memory>
 #include <optional>
+#include <span>
 #include <string>
 #include <vector>
 
@@ -30,8 +32,20 @@ namespace dc::fs_jobs {
 /// changed. An empty name gives "Sample".
 [[nodiscard]] std::string sample_file_name(u32 number, const std::string& name);
 
-/// Encodes a sample as a 16-bit WAV file in memory, with a "smpl" chunk when info has a loop.
+/// Encodes a sample as a 16-bit WAV file in memory, with a "smpl" chunk when needs_sampler_chunk() is true.
 [[nodiscard]] Result<std::vector<u8>> sample_wav_bytes(const formats::PcmAudio& audio, const formats::SampleInfo& info);
+
+/// Tells if a WAV file needs a "smpl" chunk to keep the facts of a sample: a loop, or a root key that is not 60.
+[[nodiscard]] bool needs_sampler_chunk(const formats::SampleInfo& info) noexcept;
+
+/// Adds a "smpl" chunk with the root key of a sample, and with its loop when the loop is on, to a WAV file in memory.
+/// It corrects the size of the RIFF chunk. The loop has the frames from loop_start to loop_end, both in the loop.
+void add_wav_sampler_chunk(std::vector<u8>& wav, const formats::SampleInfo& info);
+
+/// Reads the "smpl" chunk of a WAV file in memory into info: the root key, and the first loop when it plays forward and
+/// is not empty. It changes no other fact, and gives false when the file has no such chunk. The loop is not checked
+/// against the length of the audio.
+[[nodiscard]] bool read_wav_sampler_chunk(std::span<const u8> wav, formats::SampleInfo& info) noexcept;
 
 /// Adds a "smpl" chunk with one forward loop (frames from loop_start to loop_end, both in the loop) to a WAV file in
 /// memory, and corrects the size of the RIFF chunk. The unity note is 60 (middle C).

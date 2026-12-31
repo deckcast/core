@@ -6,12 +6,14 @@
 /// A small HFE writer for the tests and benchmarks. It writes ISO/IBM MFM tracks from a flat image: a gap, then for
 /// each sector the sync, the sector header with its CRC, a gap, the sync, the data with its CRC and a gap. It can
 /// write HFEv1 or HFEv3 (with index, bit rate and no-operation opcodes in the stream), and it can damage the data CRC
-/// of one sector. It is not a full HFE writer: it writes only what the tests need.
+/// of one sector. It can also write FM tracks, with each cell one or two times wide. It is not a full HFE writer: it
+/// writes only what the tests need.
 
 #include <deckcast/base/types.hpp>
 
 #include <algorithm>
 #include <cstring>
+#include <utility>
 #include <vector>
 
 namespace dc::fs::test {
@@ -27,6 +29,8 @@ struct HfeLayout {
     bool reverse_opcodes{false};  ///< Write the HFEv3 opcodes with their bits in reverse order.
     u32 bad_cylinder{~0U};        ///< The cylinder of the sector with a bad data CRC, or none.
     u32 bad_sector{0};            ///< The sector number with a bad data CRC.
+    bool fm{false};               ///< Write FM tracks, as an 8-inch disk of single density has.
+    bool wide_cells{false};       ///< Write an empty cell before each FM cell: the file has two times the cell rate.
 };
 
 /// Adds bytes to a CRC-16/CCITT (polynomial 1021h).
@@ -67,6 +71,22 @@ public:
             cell(last_ == 0 && bit == 0 ? 1U : 0U);
             cell(bit);
             last_ = bit;
+        }
+    }
+
+    /// Adds one FM cell. wide puts an empty cell before it.
+    void fm_cell(u32 bit, bool wide) {
+        if (wide) {
+            cell(0);
+        }
+        cell(bit);
+    }
+
+    /// Adds one byte in FM: each bit gives a clock cell and a data cell. clock has the clock cells, FFh for data.
+    void fm_byte(u8 value, bool wide, u8 clock = 0xFF) {
+        for (int k = 7; k >= 0; --k) {
+            fm_cell(u32{clock} >> k, wide);
+            fm_cell(u32{value} >> k, wide);
         }
     }
 
@@ -163,6 +183,44 @@ inline std::vector<u8> hfe_track(const HfeLayout& layout, const std::vector<u8>&
     return cells.bytes();
 }
 
+/// Writes the FM cells of one track side: the address marks have the clock C7h.
+inline std::vector<u8> hfe_fm_track(const HfeLayout& layout, const std::vector<u8>& image, u32 cylinder, u32 head) {
+    const u32 size = 128U << layout.size_code;
+    HfeCells cells;
+    /// Writes a count of equal bytes.
+    const auto fill = [&](int count, u8 value) {
+        for (int i = 0; i < count; ++i) {
+            cells.fm_byte(value, layout.wide_cells);
+        }
+    };
+    /// Writes a field: 6 zeros, the address mark, the bytes and their CRC. damage makes the CRC wrong.
+    const auto field = [&](std::vector<u8> bytes, bool damage) {
+        fill(6, 0x00);
+        const auto crc = static_cast<u16>(hfe_crc(0xFFFF, bytes.data(), bytes.size()) ^ (damage ? 0x5555U : 0U));
+        cells.fm_byte(bytes[0], layout.wide_cells, 0xC7);
+        for (usize i = 1; i < bytes.size(); ++i) {
+            cells.fm_byte(bytes[i], layout.wide_cells);
+        }
+        cells.fm_byte(static_cast<u8>(crc >> 8), layout.wide_cells);
+        cells.fm_byte(static_cast<u8>(crc), layout.wide_cells);
+    };
+    fill(40, 0xFF);
+    for (u32 s = 0; s < layout.sectors; ++s) {
+        const u32 number = layout.first_sector + s;
+        field({0xFE, static_cast<u8>(cylinder), static_cast<u8>(head), static_cast<u8>(number),
+               static_cast<u8>(layout.size_code)},
+              false);
+        fill(11, 0xFF);
+        std::vector<u8> data = {0xFB};
+        const usize at = ((usize{cylinder} * layout.heads + head) * layout.sectors + s) * size;
+        data.insert(data.end(), image.begin() + static_cast<std::ptrdiff_t>(at),
+                    image.begin() + static_cast<std::ptrdiff_t>(at + size));
+        field(std::move(data), cylinder == layout.bad_cylinder && number == layout.bad_sector);
+        fill(27, 0xFF);
+    }
+    return cells.bytes();
+}
+
 /// Writes an HFE file of a flat image (cylinder by cylinder, side by side, lowest sector first).
 inline std::vector<u8> build_hfe(const HfeLayout& layout, const std::vector<u8>& image) {
     std::vector<u8> file(1024, 0xFF);
@@ -170,7 +228,7 @@ inline std::vector<u8> build_hfe(const HfeLayout& layout, const std::vector<u8>&
     file[8] = 0;
     file[9] = static_cast<u8>(layout.cylinders);
     file[10] = static_cast<u8>(layout.heads);
-    file[11] = 0;  // ISO/IBM MFM
+    file[11] = layout.fm ? 2 : 0;  // ISO/IBM FM or MFM
     file[12] = 250 & 0xFF;
     file[13] = 0;
     file[14] = 0;
@@ -182,7 +240,7 @@ inline std::vector<u8> build_hfe(const HfeLayout& layout, const std::vector<u8>&
     for (u32 c = 0; c < layout.cylinders; ++c) {
         std::vector<u8> sides[2];
         for (u32 h = 0; h < layout.heads; ++h) {
-            sides[h] = hfe_track(layout, image, c, h);
+            sides[h] = layout.fm ? hfe_fm_track(layout, image, c, h) : hfe_track(layout, image, c, h);
         }
         const usize side_bytes = std::max(sides[0].size(), sides[1].size());
         for (auto& side : sides) {

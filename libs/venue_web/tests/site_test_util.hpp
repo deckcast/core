@@ -33,17 +33,18 @@ struct SampleSite {
         nights = venue::NightStore::open(config, "vox").value();
         guests = venue::GuestStore::open(config, "vox").value();
         singers = venue::SingerStore::open(config, "vox").value();
+        quiz = venue::QuizStore::open(config, "vox").value();
         requests = library::RequestStore::open(config, "floor", "vox").value();
         night = nights->add_night(venue::test::sample_night()).value();
         venue::GuestRules rules;
         rules.blocked_words = {"darn"};
         desk = std::make_unique<venue::GuestDesk>(
-            night, venue::GuestDesk::Sources{*guests, *requests, *singers, pool, pool}, rules);
+            night, venue::GuestDesk::Sources{*guests, *requests, *singers, *quiz, pool, pool}, rules);
         GuestSiteOptions options;
         options.new_phones = new_phones;
         options.venue = "The Anchor";
         options.now = [this] { return now_ms.load(); };
-        site = std::make_unique<GuestSite>(GuestSite::Sources{*desk, *requests, *singers, pool, pool}, options);
+        site = std::make_unique<GuestSite>(GuestSite::Sources{*desk, *requests, *singers, *quiz, pool, pool}, options);
     }
 
     db::test::DatabaseFile file;                           ///< The database.
@@ -51,6 +52,7 @@ struct SampleSite {
     std::unique_ptr<venue::NightStore> nights;             ///< The nights.
     std::unique_ptr<venue::GuestStore> guests;             ///< The phones and the messages.
     std::unique_ptr<venue::SingerStore> singers;           ///< The singers.
+    std::unique_ptr<venue::QuizStore> quiz;                ///< The quiz.
     std::unique_ptr<library::RequestStore> requests;       ///< The requests.
     venue::NightId night{0};                               ///< The night.
     std::unique_ptr<venue::GuestDesk> desk;                ///< The rules.

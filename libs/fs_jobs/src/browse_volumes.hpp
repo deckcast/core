@@ -59,4 +59,7 @@ std::unique_ptr<fs::Volume> own(V&& volume) {
 /// Opens a sample file of an Akai volume as a bank of one sample, or gives nullptr for any other file.
 [[nodiscard]] std::unique_ptr<formats::SampleBank> open_akai_bank(fs::Volume& volume, const fs::Entry& file);
 
+/// Opens a voice file (.VC) of a Fairlight CMI volume as a bank of one sample, or gives nullptr for any other file.
+[[nodiscard]] std::unique_ptr<formats::SampleBank> open_cmi_bank(fs::Volume& volume, const fs::Entry& file);
+
 }  // namespace dc::fs_jobs::detail

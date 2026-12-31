@@ -2,7 +2,7 @@
 
 `dc_venue_ui` is layer 5 of core and the screen library of the `venue` kit. It holds the screens that Floor and Vox share. It uses `dc_venue` for the rules and the data, and `dc_app` and `dc_ui` for the window.
 
-This version has the page of the night, the page of the filler music, the two screens of guest mode, the page of the screens in the room, and the staff page for the phones of the guests. The quiz comes with its rules.
+This version has the page of the night, the page of the filler music, the two screens of guest mode, the page of the screens in the room, and the staff page for the phones of the guests. The page of the quiz host comes next.
 
 ## Contents
 

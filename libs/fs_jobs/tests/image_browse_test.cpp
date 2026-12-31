@@ -3,7 +3,9 @@
 
 #include <gtest/gtest.h>
 
+#include <deckcast/base/byte_order.hpp>
 #include <deckcast/base/types.hpp>
+#include <deckcast/formats/cmi_voice.hpp>
 #include <deckcast/formats/sp12.hpp>
 #include <deckcast/formats/wav.hpp>
 #include <deckcast/fs/adfs.hpp>
@@ -21,11 +23,13 @@
 #include <deckcast/fs/isobuster.hpp>
 #include <deckcast/fs/ntfs.hpp>
 #include <deckcast/fs/packed_image.hpp>
+#include <deckcast/fs/qdos.hpp>
 #include <deckcast/fs/removable_drive.hpp>
 #include <deckcast/fs/scp.hpp>
 #include <deckcast/fs/virtual_disk.hpp>
 #include <deckcast/fs_jobs/image_browse.hpp>
 #include <deckcast/fs_jobs/image_convert.hpp>
+#include <deckcast/fs_jobs/sample_bank_volume.hpp>
 
 #include <algorithm>
 #include <atomic>
@@ -34,6 +38,7 @@
 #include <fstream>
 #include <memory>
 #include <string>
+#include <utility>
 
 #include <vector>
 #include "akai_disk_writer.hpp"
@@ -50,6 +55,7 @@
 #include "hfe_writer.hpp"
 #include "hfs_image.hpp"
 #include "hfsplus_image.hpp"
+#include "imd_writer.hpp"
 #include "iso_builder.hpp"
 #include "squashfs_writer.hpp"
 #include "stuffit_writer.hpp"
@@ -1257,6 +1263,140 @@ TEST(ImageBrowser, OpensAnEnsoniqFloppy) {
     EXPECT_EQ(all.value().files, 2U);
     EXPECT_EQ(read_file(dir.path() / "out" / "PIANO"), piano);
     EXPECT_EQ(read_file(dir.path() / "out" / "SONGS" / "TUNE"), tune);
+}
+
+/// Gives the image of a Fairlight CMI disk with a looped voice "ORCH5" and another file, and the bytes of the voice.
+std::pair<std::vector<u8>, std::vector<u8>> cmi_test_disk() {
+    formats::PcmAudio audio;
+    audio.sample_rate = formats::kCmiSampleRate;
+    audio.channels = 1;
+    for (s32 i = 0; i < 4000; ++i) {
+        audio.samples.push_back(formats::int_to_float(i % 200 - 100, 8));
+    }
+    formats::SampleInfo info;
+    info.loop = true;
+    info.loop_start = 256;
+    info.loop_end = 1023;
+    auto voice = formats::encode_cmi_voice(audio, info);
+    EXPECT_TRUE(voice.ok());
+    fs::QdosDiskOptions options;
+    options.label = "ORCHESTR";
+    auto image = fs::make_qdos_image(
+        std::vector<fs::QdosNewFile>{{"ORCH5", "VC", 0, voice.value()}, {"ORCH5", "CO", 0, pattern(700, 3)}}, options);
+    EXPECT_TRUE(image.ok());
+    return {image.value(), voice.value()};
+}
+
+/// A Fairlight CMI disk lists its files, and each voice has a WAV file next to it. The raw image, an ImageDisk file and
+/// an HFE file with FM tracks give the same files.
+TEST(ImageBrowser, ShowsFairlightVoicesAsWavFiles) {
+    TestDir dir;
+    const auto [image, voice] = cmi_test_disk();
+    write_file(dir.path() / "cmi.img", image);
+    write_file(dir.path() / "cmi.imd", fs::test::build_imd({}, image));
+    fs::test::HfeLayout hfe;
+    hfe.cylinders = 77;
+    hfe.sectors = 26;
+    hfe.size_code = 0;
+    hfe.fm = true;
+    hfe.wide_cells = true;
+    write_file(dir.path() / "cmi.hfe", fs::test::build_hfe(hfe, image));
+    for (const std::string name : {"cmi.img", "cmi.imd", "cmi.hfe"}) {
+        auto browser = open_image_browser(dir.path() / name);
+        ASSERT_TRUE(browser.ok()) << name << ": " << browser.error().message;
+        auto& b = *browser.value();
+        EXPECT_EQ(b.info().file_system, BrowseFileSystem::qdos);
+        EXPECT_STREQ(to_string(b.info().file_system), "Fairlight CMI");
+        EXPECT_EQ(b.info().label, "ORCHESTR");
+        auto top = b.list("/");
+        ASSERT_TRUE(top.ok()) << top.error().message;
+        ASSERT_EQ(top.value().size(), 3U);
+        EXPECT_EQ(top.value()[0].name, "ORCH5.CO");
+        EXPECT_EQ(top.value()[1].name, "ORCH5.VC");
+        EXPECT_EQ(top.value()[2].name, "ORCH5.VC.wav");
+        const auto out = dir.path() / ("out " + name);
+        auto all = b.extract("/", out);
+        ASSERT_TRUE(all.ok()) << all.error().message;
+        EXPECT_EQ(read_file(out / "ORCH5.VC"), voice);
+        EXPECT_EQ(read_file(out / "ORCH5.VC.wav").size(), top.value()[2].size);
+        auto audio = formats::read_wav(out / "ORCH5.VC.wav");
+        ASSERT_TRUE(audio.ok()) << audio.error().message;
+        EXPECT_EQ(audio.value().sample_rate, 14080U);
+        ASSERT_EQ(audio.value().frames(), 16384U);
+        EXPECT_EQ(formats::float_to_int(audio.value().samples[10], 8), -90);
+    }
+}
+
+/// A voice file alone opens as a folder with one WAV file, which has the root key and the loop of the voice.
+TEST(ImageBrowser, OpensAFairlightVoiceFile) {
+    TestDir dir;
+    const auto voice = cmi_test_disk().second;
+    write_file(dir.path() / "ORCH5.VC", voice);
+    auto browser = open_image_browser(dir.path() / "ORCH5.VC");
+    ASSERT_TRUE(browser.ok()) << browser.error().message;
+    auto& b = *browser.value();
+    EXPECT_EQ(b.info().file_system, BrowseFileSystem::cmi_voice);
+    auto top = b.list("/");
+    ASSERT_TRUE(top.ok());
+    ASSERT_EQ(top.value().size(), 1U);
+    EXPECT_EQ(top.value()[0].name, "001 ORCH5.wav");
+    ASSERT_TRUE(b.extract("/", dir.path() / "out").ok());
+    const auto wav = read_file(dir.path() / "out" / "001 ORCH5.wav");
+    const usize chunk = 44 + 16384 * 2;
+    ASSERT_EQ(wav.size(), chunk + 8 + 36 + 24);
+    EXPECT_EQ(std::string(wav.begin() + chunk, wav.begin() + chunk + 4), "smpl");
+    EXPECT_EQ(wav[chunk + 8 + 12], 45);
+    EXPECT_EQ(endian::le32(&wav[chunk + 8 + 36 + 8]), 256U);
+    EXPECT_EQ(endian::le32(&wav[chunk + 8 + 36 + 12]), 1023U);
+}
+
+/// A sample without a loop keeps its root key in a "smpl" chunk without loops. Middle C needs no chunk.
+TEST(SampleBankVolume, WritesTheRootKey) {
+    formats::PcmAudio audio;
+    audio.channels = 1;
+    audio.samples.assign(10, 0.0F);
+    formats::SampleInfo info;
+    info.sample_rate = 44100;
+    auto plain = sample_wav_bytes(audio, info);
+    ASSERT_TRUE(plain.ok());
+    EXPECT_EQ(plain.value().size(), 44U + 20U);
+    info.root_key = 36;
+    auto keyed = sample_wav_bytes(audio, info);
+    ASSERT_TRUE(keyed.ok());
+    ASSERT_EQ(keyed.value().size(), 44U + 20U + 44U);
+    EXPECT_EQ(endian::le32(&keyed.value()[4]), keyed.value().size() - 8);
+    EXPECT_EQ(keyed.value()[64 + 8 + 12], 36);
+    EXPECT_EQ(keyed.value()[64 + 8 + 28], 0);
+}
+
+/// The reader of the "smpl" chunk gives back the root key and the loop, and refuses a file that is cut.
+TEST(SampleBankVolume, ReadsTheSamplerChunk) {
+    formats::PcmAudio audio;
+    audio.channels = 1;
+    audio.samples.assign(1000, 0.0F);
+    formats::SampleInfo info;
+    info.sample_rate = 44100;
+    info.root_key = 48;
+    info.loop = true;
+    info.loop_start = 100;
+    info.loop_end = 899;
+    const auto wav = sample_wav_bytes(audio, info).value();
+    formats::SampleInfo back;
+    ASSERT_TRUE(read_wav_sampler_chunk(wav, back));
+    EXPECT_EQ(back.root_key, 48);
+    EXPECT_TRUE(back.loop);
+    EXPECT_EQ(back.loop_start, 100U);
+    EXPECT_EQ(back.loop_end, 899U);
+    info.loop = false;
+    formats::SampleInfo key_only;
+    ASSERT_TRUE(read_wav_sampler_chunk(sample_wav_bytes(audio, info).value(), key_only));
+    EXPECT_EQ(key_only.root_key, 48);
+    EXPECT_FALSE(key_only.loop);
+    info.root_key = 60;
+    EXPECT_FALSE(read_wav_sampler_chunk(sample_wav_bytes(audio, info).value(), back));
+    for (usize size = 0; size < wav.size(); size += 7) {
+        EXPECT_FALSE(read_wav_sampler_chunk(std::span(wav).first(size), back));
+    }
 }
 
 /// Gives a test instrument "PIANO" with one looped wavesample "C4" of 200 samples at 31250 Hz.

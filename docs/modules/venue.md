@@ -1,6 +1,6 @@
 # dc_venue
 
-`dc_venue` is layer 3 of core. It holds the plan of a night in a venue, which Floor and Vox share: the blocks of the night, the moments at a fixed time, and the handover from one program to the other. It also holds the singers of the night, and the rules that decide who is next. It selects and plays the filler music between the singers, and the songs of the guests in guest mode. It uses `dc_base` and `dc_db`. It has no window: the screens are in [dc_venue_ui](venue_ui.md).
+`dc_venue` is layer 3 of core. It holds the plan of a night in a venue, which Floor and Vox share: the blocks of the night, the moments at a fixed time, and the handover from one program to the other. It also holds the singers of the night, and the rules that decide who is next. It selects and plays the filler music between the singers, and the songs of the guests in guest mode. It makes and runs the quiz. It uses `dc_base` and `dc_db`. It has no window: the screens are in [dc_venue_ui](venue_ui.md).
 
 These functions are not for the audio thread, because they allocate and use the database.
 
@@ -21,6 +21,10 @@ These functions are not for the audio thread, because they allocate and use the 
 | `deckcast/venue/song_search.hpp` | `SongSearch`: the search in the songs for guests |
 | `deckcast/venue/guest_store.hpp` | `GuestStore`, `GuestPhone`, `GuestMessage` and `Moderated`: the phones and their messages in the shared database |
 | `deckcast/venue/guest_desk.hpp` | `GuestDesk`, `GuestPart` and its subclasses: the rules of the guest page |
+| `deckcast/venue/quiz.hpp` | `QuizRound`, `QuizQuestion`, `QuizPlan` and `QuizTable`: the data and the points of the quiz |
+| `deckcast/venue/quiz_source.hpp` | `QuizSongs`, `QuestionSource` and `make_questions()`: questions from songs |
+| `deckcast/venue/quiz_store.hpp` | `QuizStore`: the quiz in the shared database |
+| `deckcast/venue/quiz_host.hpp` | `QuizHost`: asks the questions of a round one after the other |
 | `deckcast/venue/venue_store.hpp` | The base classes of the stores |
 
 ## Times
@@ -159,6 +163,7 @@ The list of the guests is in memory and in one program.
 | `GuestSongs` | `ask()`, `vote()` | 1 song in 15 minutes. A vote has no limit. Refer to "Song requests" in [library.md](library.md) |
 | `GuestSinging` | `sign_up()`, `withdraw()`, `turns_of()` | 2 songs in the list at one time |
 | `GuestMessages` | `send()` | 3 messages in 10 minutes |
+| `GuestQuiz` | `answer()` | 1 answer to each question |
 
 The base class does the tests that are the same for each action: the hours of the part, a blocked phone, and a guest with no name. `hours()` has the switch of the staff and the times from the plan of the night. A vote needs no name.
 
@@ -171,9 +176,65 @@ Each action gives a `GuestReply`. Its `GuestAnswer` tells the page why something
 - **Settings.** `GuestSettings` has all that the staff can change. `bind()` connects it to the settings of a program, and `apply()` uses it for a `GuestDesk`. The hours from the plan do not change.
 - **Songs.** The program makes the `SongPool` of the guests. Leave out the songs that the venue does not offer.
 
+## Quiz
+
+A quiz has rounds, and a round has questions with two to four answers. The host runs it in one program. The guests answer on their phones, and the page can be in the other program.
+
+```cpp
+const dc::venue::QuizSongs songs(songs_of_the_list);
+const auto questions = dc::venue::make_questions(songs, options, seed);
+auto round = store.add_round({0, night, 0, "Friday mix"}, questions);
+dc::venue::QuizHost host(store, &player);
+(void)host.ask_next(night, round.value(), now);
+// 10 times each second:
+auto step = host.update(now);
+```
+
+### Questions
+
+`QuestionSource` is the base class. It selects three wrong answers and mixes them with the right one. Each subclass tells what the answer is.
+
+| Kind | Question | Data of the song |
+| --- | --- | --- |
+| `title` | Name this song | The title |
+| `artist` | Who sings this? | The artist |
+| `year` | What year is this from? | The year |
+| `lyric` | Finish the lyric | Two lines and their times |
+| `film` | Which film used this song? | The film |
+| `written` | The text of the host | None. A song is optional |
+
+- The wrong answers come from songs of the same style and of years that are near. A song with fewer than three possible wrong answers gives no question of that kind.
+- The years have the same distance. No year is after the newest similar song.
+- The part of the song starts at `start_ms` (for example the chorus), or after a third of the song. The part of a lyric question stops before the answer.
+- `RoundOptions::permits` refuses songs, for example songs that played in the last two hours.
+
+### The way of a question
+
+| State | What the guests see |
+| --- | --- |
+| `ready` | Nothing |
+| `asked`, before `opens_ms` | "Get ready", with no question |
+| `asked`, before `closes_ms` | The question and its answers |
+| `asked`, after `closes_ms` | "The time is over". The right answer is still a secret |
+| `shown` | The right answer and the points |
+| `skipped` | Nothing. The question gives no points |
+
+A night has one question that is asked at a time. The start is some seconds after the click of the host, so that all the phones show the question together. The first answer of a phone counts. The store tests the time of the server, and not the time of the phone.
+
+### Points
+
+A right answer gives 1,000 points. When `faster_more` is on, the points go down in a line to 500 at the end of the time. An answer in the extra time that the host gives also gets 500. Only questions in the state `shown` count, so that the table does not tell an answer too early. Players with the same points have the same place.
+
+- With `from_zero`, all the players start at zero with a round. The old points come back when the switch is off.
+- The table does not have blocked phones. Thus a block also removes a player.
+
+### Host
+
+`QuizHost::update()` starts the song, shows the answer at the end of the time, and asks the next question after 8 seconds. `set_paused()` stops after the question. The song goes on after the answer, but not after a lyric question. The host does not stop a song of a singer or a DJ. Quiz songs do not count as plays, so do not record them in the play history. Do not tell them to the guest page with `song_started()`, because this gives the answer.
+
 ## Changes from other programs
 
-The stores use `db::ChangeTracked`. Each change records the ID of the night in the change log of the database, with the entity `night`, `singers` or `guests`. A change of a series has the entity `series` and the ID of the series. A program polls `db::ChangeReader`. It calls `plan()` again for `night`, `list()` again for `singers`, and `planned_nights()` again for `night` and `series`. Refer to [db.md](db.md).
+The stores use `db::ChangeTracked`. Each change records the ID of the night in the change log of the database, with the entity `night`, `singers`, `guests` or `quiz`. A change of a series has the entity `series` and the ID of the series. A program polls `db::ChangeReader`. It calls `plan()` again for `night`, `list()` again for `singers`, and `planned_nights()` again for `night` and `series`. Refer to [db.md](db.md).
 
 ```cpp
 auto store = dc::venue::NightStore::open(std::move(connection), "vox");
@@ -200,8 +261,11 @@ if (const auto* block = plan.value().current_block(now)) {
 | `venue_series_night` | The nights of a series that are made or skipped |
 | `venue_phone` | The phones of the guests in a night |
 | `venue_message` | The messages of the guests and their states |
+| `venue_quiz_round` | The rounds of the quiz |
+| `venue_quiz_question` | The questions, their answers and their states |
+| `venue_quiz_answer` | The answers of the phones |
 
-The schema has one text for all back ends (`db::PortableSchema`). A night removes its rows with foreign keys. The stores remove the handovers of a block and the songs of a singer, because SQL Server refuses a second cascade path.
+The schema has one text for all back ends (`db::PortableSchema`). A night removes its rows with foreign keys. The stores remove the handovers of a block, the songs of a singer, and the questions of a quiz round, because SQL Server refuses a second cascade path.
 
 ## Benchmarks
 
@@ -216,3 +280,13 @@ It also measures the choice of the next song, for 10,000, 100,000 and 1,000,000 
 | 1,000,000 | 0.07 ms | 20 ms |
 
 The index is made one time for each pool. This takes about 18 ms for 100,000 songs.
+
+For the quiz, it measures one question with its wrong answers. The songs have an index of the style and the year. A read of all the songs needs the time below (one computer, release build):
+
+| Songs | With the index | Read of all songs |
+| --- | --- | --- |
+| 10,000 | 1.3 µs | 65 µs |
+| 100,000 | 1.3 µs | 780 µs |
+| 1,000,000 | 1.7 µs | 17 ms |
+
+A round of 10 questions takes 0.5 ms for 1,000,000 songs. An answer of a phone takes 0.05 ms in a SQLite file. The table of the points for 200 players and 30 questions takes 0.13 ms.

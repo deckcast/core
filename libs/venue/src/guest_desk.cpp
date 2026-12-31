@@ -218,6 +218,26 @@ Result<GuestReply> GuestMessages::send(const GuestPhone& phone, std::string_view
     return GuestReply{GuestAnswer::done, id.value()};
 }
 
+/// The store tests the time and the first answer. A wrong number comes only from a changed page.
+Result<GuestReply> GuestQuiz::answer(const GuestPhone& phone, QuizQuestionId question, s64 choice, s64 now_ms) {
+    if (const GuestAnswer answer = admits(phone, now_ms); answer != GuestAnswer::done) {
+        return GuestReply{answer};
+    }
+    const auto answered = quiz_.answer(phone.night, {question, phone.id, choice, now_ms});
+    if (!answered) {
+        const ErrorCode code = answered.error().code;
+        return code == ErrorCode::not_found || code == ErrorCode::invalid_argument
+                   ? Result<GuestReply>(GuestReply{GuestAnswer::not_in_list})
+                   : answered.error();
+    }
+    switch (answered.value()) {
+        case QuizAnswered::counted: return GuestReply{GuestAnswer::done, question};
+        case QuizAnswered::already: return GuestReply{GuestAnswer::already, question};
+        case QuizAnswered::closed: break;
+    }
+    return GuestReply{GuestAnswer::closed};
+}
+
 /// The parts keep references to the rules and the filter of this object.
 GuestDesk::GuestDesk(NightId night, const Sources& sources, GuestRules rules)
     : night_(night),
@@ -225,7 +245,8 @@ GuestDesk::GuestDesk(NightId night, const Sources& sources, GuestRules rules)
       requests_(sources.requests),
       songs(rules_, sources.requests, sources.songs),
       singing(rules_, sources.guests, sources.singers, sources.songs_to_sing),
-      messages(rules_, sources.guests, filter_) {
+      messages(rules_, sources.guests, filter_),
+      quiz(rules_, sources.quiz) {
     set_rules(std::move(rules));
 }
 
@@ -273,6 +294,7 @@ void GuestSettings::bind(SettingsMap& map, std::string_view prefix) {
     map.bind(start + "songs_on", songs_on)
         .bind(start + "singing_on", singing_on)
         .bind(start + "messages_on", messages_on)
+        .bind(start + "quiz_on", quiz_on)
         .bind(start + "most_waiting", most_waiting, {1, 100})
         .bind(start + "messages.count", messages.messages, {0, 1000})
         .bind(start + "messages.window_ms", messages.window_ms, {0, 86'400'000});
@@ -284,6 +306,7 @@ void GuestSettings::apply(GuestDesk& desk) const {
     desk.songs.hours().on = songs_on;
     desk.singing.hours().on = singing_on;
     desk.messages.hours().on = messages_on;
+    desk.quiz.hours().on = quiz_on;
     desk.songs.limits = songs;
     desk.singing.most_waiting = most_waiting;
     desk.messages.limits = messages;

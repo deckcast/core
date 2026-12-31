@@ -47,6 +47,11 @@
 | `deckcast/fs/kryoflux.hpp` | `KryoFluxStream`, `decode_kryoflux_stream`, `encode_kryoflux_stream`, `is_kryoflux_track_name`, `read_kryoflux_dump`, `write_kryoflux_dump`, `save_kryoflux_image` and `open_kryoflux_source`: KryoFlux stream files |
 | `deckcast/fs/scp.hpp` | `ScpImage`, `is_scp`, `is_scp_file`, `decode_scp`, `encode_scp`, `scp_disk_type_name`, `read_scp_image`, `save_scp_image` and `open_scp_source`: SCP flux images |
 | `deckcast/fs/msa.hpp` | `MsaDisk`, `is_msa`, `is_msa_file`, `decode_msa`, `encode_msa`, `floppy_geometry`, `is_atari_boot_sector`, `atari_boot_executable` and `open_msa_source`: Atari ST floppy images |
+| `deckcast/fs/imd.hpp` | `ImdDisk`, `is_imd_file`, `decode_imd` and `open_imd_source`: ImageDisk files (IMD) |
+| `deckcast/fs/hfe.hpp` | `HfeInfo`, `HfeDisk`, `read_hfe_info`, `decode_hfe`, `decode_mfm_track`, `decode_fm_track`, `is_hfe_file` and `open_hfe_source`: HxC Floppy Emulator files (HFE) |
+| `deckcast/fs/akai.hpp` | `AkaiFamily`, `AkaiVolume`, `open_akai`, `has_akai`, `akai_name`, `AkaiNewFile` and `make_akai_image`: Akai sampler floppies |
+| `deckcast/fs/ensoniq.hpp` | `EnsoniqVolume`, `open_ensoniq`, `has_ensoniq`, `EnsoniqNewFile`, `make_ensoniq_image`, `is_gkh_file` and `open_gkh_source`: Ensoniq sampler and keyboard floppies |
+| `deckcast/fs/qdos.hpp` | `QdosInfo`, `QdosFile`, `QdosVolume`, `open_qdos`, `has_qdos`, `qdos_directory_sector`, `QdosNewFile`, `QdosDiskOptions` and `make_qdos_image`: Fairlight CMI floppies |
 | `deckcast/fs/cpm.hpp` | `CpmFormat`, `cpm_formats`, `find_cpm_format`, `CpmVolume`, `open_cpm` and `detect_cpm_format`: CP/M disks (IBM 8-inch, Amstrad CPC and PCW); `CpmNewFile` and `make_cpm_image`: new CP/M images |
 | `deckcast/fs/recover.hpp` | `RecoveredKind`, `Confidence`, `RecoveredFile`, `read_recovered`, `has_meaningful_data`, `LostFileOptions`, `find_lost_files` and `header_matches` |
 | `deckcast/fs/partition.hpp` | `PartitionScheme`, `Partition`, `PartitionTable`, `read_partitions`, `partition_source`, `guid_text`, `parse_guid`, `mbr_type_text`, `gpt_type_text`, `is_extended_mbr_type` and `gpt_crc32` |
@@ -78,7 +83,7 @@
 
 ## Volumes
 
-Each file system reader derives from `Volume`: `IsoVolume`, `UdfVolume`, `HfsVolume`, `HfsPlusVolume`, `FatVolume`, `ExfatVolume`, `NtfsVolume`, `AdfsVolume`, `AmigaVolume`, `Apple2Volume`, `CpmVolume`, `D64Volume`, `EmuE4Volume`, `EnsoniqVolume`, `OperaVolume`, `XdvdfsVolume`, `NintendoVolume`, `TrackVolume` and `LogicalEvidence`. Code that does not need the facts of one file system keeps a `Volume&` or a `std::unique_ptr<Volume>`.
+Each file system reader derives from `Volume`: `IsoVolume`, `UdfVolume`, `HfsVolume`, `HfsPlusVolume`, `FatVolume`, `ExfatVolume`, `NtfsVolume`, `AdfsVolume`, `AmigaVolume`, `Apple2Volume`, `CpmVolume`, `D64Volume`, `EmuE4Volume`, `EnsoniqVolume`, `QdosVolume`, `OperaVolume`, `XdvdfsVolume`, `NintendoVolume`, `TrackVolume` and `LogicalEvidence`. Code that does not need the facts of one file system keeps a `Volume&` or a `std::unique_ptr<Volume>`.
 
 | Member | Use |
 | --- | --- |
@@ -328,9 +333,23 @@ The reader is safe on damaged volumes: a node size that is not valid, a bad reco
 - `decode_mfm_track()` decodes ISO/IBM MFM: the A1h sync marks (cells 4489h), the sector header (FEh, cylinder, head, sector, size code, CRC) and the data (FBh, or F8h for deleted data, then the data and the CRC). The CRC is CRC-16/CCITT with the start value FFFFh over the sync marks, the mark and the bytes.
 - The image has the sectors cylinder by cylinder and side by side, from the lowest sector number found: 1 on PC disks, 0 on Ensoniq disks. The sector size is the most common size. A sector that no track holds with good CRCs is zeros in the image and is counted in `missing`. Sectors with a bad CRC are in `bad_sectors`.
 - `open_hfe_source()` reads an HFE file and gives the image as a source of 512-byte blocks (or of the sector size), which the other readers open: FAT, Ensoniq and the E-mu E4 disks.
-- Only the ISO/IBM MFM encoding is decoded. A header that gives "unknown" encoding (FFh) is decoded as MFM. Amiga MFM and FM give `unsupported`.
+- `decode_fm_track()` decodes ISO/IBM FM, which 8-inch disks of single density have. An FM mark has missing clock cells: the sector header is F57Eh, the data is F56Fh and the deleted data is F56Ah. The CRC starts with FFFFh over the mark and the bytes. Some files store FM at two times its cell rate, with an empty cell before each cell. The decoder looks for the marks at both rates.
+- When side 1 continues the sector numbers of side 0 (for example 27 to 52), each side starts at its own lowest number.
+- ISO/IBM MFM and FM are decoded. A header that gives "unknown" encoding (FFh) is decoded as MFM. Amiga MFM gives `unsupported`.
 
-The tests write HFEv1 and HFEv3 files of PC, Ensoniq and Akai geometries with `tests/hfe_writer.hpp`, with opcodes in both bit orders and with a bad data CRC. CI encodes random PC, Akai and Ensoniq images as HFEv1 and HFEv3 files with `gw convert` of Greaseweazle (a black box), and `tools/hfe_check.py` checks that `dc_disc_image hfe` gives the same images. `dc_disc_image hfe HFE [OUTPUT]` writes the geometry, the missing and bad sector counts, the size and the hash of the image, and can write the image to a file. `BM_HfeDecode` decodes a 1440 KiB floppy.
+The tests write HFEv1 and HFEv3 files of PC, Ensoniq and Akai geometries with `tests/hfe_writer.hpp`, with opcodes in both bit orders and with a bad data CRC. CI encodes random PC, Akai and Ensoniq images as HFEv1 and HFEv3 files with `gw convert` of Greaseweazle (a black box), and `tools/hfe_check.py` checks that `dc_disc_image hfe` gives the same images. `dc_disc_image hfe HFE [OUTPUT]` writes the geometry, the missing and bad sector counts, the size and the hash of the image, and can write the image to a file. `BM_HfeDecode` decodes a 1440 KiB floppy and `BM_HfeDecodeFm` an 8-inch FM floppy. A local check on 56 HFE files of Fairlight CMI disks gave the same bytes as the raw images of these disks.
+
+## ImageDisk files
+
+`decode_imd()` reads an ImageDisk file (.imd) and gives its sectors as a flat image. The layout comes from a study of public images that exist as IMD files and as raw images of the same disks. No program source was read.
+
+- The file starts with a text line ("IMD ", the version and the date) and a comment. The byte 1Ah ends the text.
+- Each track side is a record: the mode (0 to 2 is FM, 3 to 5 is MFM), the cylinder, the head, the count of the sectors, the size code, the map of the sector numbers, and the optional maps of the cylinder numbers and head numbers.
+- A type byte starts each sector. Type 0 has no data. An odd type has all the bytes, and an even type has one byte that fills the sector. Types 5 to 8 had a data error. The image holds their data, and `errors` counts them.
+- `missing` counts the sectors that the file does not hold. They are zeros in the image.
+- `open_imd_source()` gives the image as a source, which the other readers open.
+
+The tests write IMD files with `tests/imd_writer.hpp`: FM and MFM, sectors out of order, the optional maps and files that end too early. A local check on 70 IMD files gave the same bytes as their raw images. The benchmark is `BM_ImdDecode`.
 
 ## NEC PC-98 floppy images
 
@@ -425,6 +444,7 @@ The reader is safe on damaged volumes: tables that are not in order give `parse`
 - The file allocation table starts at block 5, with 170 entries of 3 bytes in each block. The reader reads the contiguous blocks of a file first, then follows the table.
 - `EnsoniqVolume` gives the same `Entry` values as `IsoVolume`, with `list`, `find`, `read` and `walk`. `file_info` gives the Ensoniq type and the blocks, and `ensoniq_type_name()` gives the name of a type. A VFX-SD file has its size in bytes; an EPS file has its size in blocks.
 - The reader reads the files as they are. It does not change the instruments or banks into WAV files. `formats::open_ensoniq_instrument` reads the samples of an instrument file.
+- `make_ensoniq_image()` makes the image of an EPS, EPS-16 Plus or ASR floppy with files in the main directory. The first directory entry stays free for the system. The disk has no system. `formats::encode_ensoniq_instrument` makes the instrument files. The images were not tested on a sampler. The benchmark is `BM_EnsoniqMake`.
 - A GKH image (the "Goh King Hock" format) has a short tagged header before the blocks. `gkh_data_offset()` finds the blocks: the header starts with "TDDFI", byte 6 is the number of tags, the tags of 10 bytes start at byte 8, and the tag 0Bh holds the offset of the blocks at its byte 6 (32 bits, least significant byte first). `is_gkh_file()` checks the magic and `open_gkh_source()` gives the blocks as a source of 512-byte blocks. The header layout comes from a black-box study of public GKH images that are also kept as raw images. The Giebler EDE, EDA and EDT images are not read yet.
 
 The reader is safe on damaged disks: a bad block size, a file that starts outside the disk and a short FAT chain give `parse`. A damaged directory entry is left out, and the other entries stay. The tests build EPS and VFX-SD disks with contiguous files, files in parts, folders and damaged entries. `dc_disc_image ensoniq-files FLOPPY` lists a disk.
@@ -437,20 +457,39 @@ The reader is safe on damaged disks: a bad block size, a file that starts outsid
 
 - The disk has blocks of 1024 bytes: 800 on a double density floppy, 1600 on a high density floppy.
 - The directory is at byte 0: 64 entries of 24 bytes. An entry has the name (bytes 0 to 11), the file type (byte 16), the size in bytes (bytes 17 to 19) and the first block (bytes 20 and 21). Type 0 is an empty entry.
-- The file allocation table is at byte 600h, with a 16-bit value for each block: the next block of the file. On an S900 disk 8000h ends a file, and the first entries are 0. On an S1000 disk C000h ends a file, and 4000h marks the 5 blocks of the system. The reader finds the family from the first entry.
-- An S3000 disk marks 17 system blocks in the FAT, not 5. Its directory is at byte 1400h, after the FAT, with 512 entries. The reader finds this layout (`AkaiFamily::s3000`) from the count of system blocks.
+- The file allocation table is at byte 600h, with a 16-bit value for each block: the next block of the file. On an S900 disk 8000h ends a file, and the first entries are 0. On an S1000 disk C000h ends a file, and 4000h marks the blocks of the system: 4 on a double density floppy and 5 on a high density floppy. The reader finds the family from the first entry.
+- An S3000 disk marks 17 system blocks in the FAT. Its directory is at byte 1400h, after the FAT, with 512 entries. The reader finds this layout (`AkaiFamily::s3000`) from the count of system blocks.
 - An S900 name has 10 ASCII characters. An S1000 name has 12 characters in the Akai code: 0 to 9 are the digits, 10 is a space, 11 to 36 are A to Z, then "#", "+", "-" and ".". `akai_name()` decodes it.
 - The S900 types are capitals: "S" sample, "P" program, "O" overall settings, "D" drum settings. The S1000 types are lowercase: "s" sample, "p" program, "d" drum settings, "x" effects, "q" cue list, "t" take list, "m" multi. On an S3000 disk most types also have bit 7 set: F3h is a sample, F0h a program, EDh a multi.
 - `AkaiVolume` gives all the files in the root folder, with `list`, `find` (case is not significant), `read` and `walk`. `file_type` gives the type byte. `formats::open_akai_sample` reads a sample file.
 - `has_akai()` checks the size, the FAT and asks for one file or more.
+- `make_akai_image()` makes the image of an S900, S1000 or S3000 floppy with files, one after the other. An S1000 or S3000 disk gets a label. The disk has no system. `formats::encode_akai_sample` makes the sample files.
 
-The reader is safe on damaged disks: a file whose chain leaves the disk, or ends before its size, is left out, and the other files stay. The tests write S900, S1000 and S3000 disks with `tests/akai_disk_writer.hpp`, with chains in reverse order of the blocks and a damaged entry. Local checks on seven factory library disks (three S900, two S950 and two S1000) and three S3000 disks found all the programs and samples.
+The reader is safe on damaged disks: a file whose chain leaves the disk, or ends before its size, is left out, and the other files stay. The tests write S900, S1000 and S3000 disks with `tests/akai_disk_writer.hpp`, with chains in reverse order of the blocks and a damaged entry. Local checks on seven factory library disks (three S900, two S950 and two S1000) and three S3000 disks found all the programs and samples. The images of `make_akai_image()` were not tested on a sampler. The benchmark is `BM_AkaiMake`.
+
+## Fairlight CMI disks
+
+`open_qdos()` opens an 8-inch floppy disk of the Fairlight CMI Series I, II and IIx. The CMI runs QDOS, which keeps its files as Motorola MDOS does. The layout comes from chapter 24 and appendix G of the public "MDOS 3.0 User's Guide" of Motorola. It was checked with public images of CMI disks. No program source was read. All the values are most significant byte first.
+
+- The disk has 77 cylinders with 26 sectors of 128 bytes on each side, on one side (256256 bytes) or two (512512 bytes). A cluster is 4 sectors.
+- Sector 0 is the disk ID: the name, the version, the revision, the date and the user. Sector 1 is the cluster allocation table, with one bit for each cluster. Sector 2 is the table of the clusters that must not be used.
+- Sectors 3 to 22 are the directory: 160 entries of 16 bytes. An entry has a name of 8 characters, a suffix of 2 characters, the first sector and the attributes.
+- A hash of the name and the suffix gives the directory sector where the system starts to look for a file. `qdos_directory_sector()` calculates it. The system stops at the first entry that was never used, so a writer must follow the hash.
+- The first sector of a file is its retrieval information block. It has the clusters of the file in segments, and the number of the last sector. The data starts in the next sector.
+- `QdosVolume` gives all the files in the root folder, with the name "NAME.SX" and sorted by name. `file_info` gives the attributes and the first sector. `info()` gives the label, the date, the user and the free clusters.
+- `has_qdos()` checks the size, the ID, the end of the allocation table and the names of the directory.
+- `make_qdos_image()` makes a disk with files. The disk has no system, so the CMI cannot start from it. Put it in the second drive.
+- The disks of the CMI Series III have another file system. They are not read.
+
+Some suffixes are VC (a voice), CO (a control file), IN (an instrument) and SQ (a keyboard sequence). `formats::open_cmi_voice` reads a voice.
+
+The reader leaves out a file with a damaged block, and the other files stay. The tests check the hash with names of real disks, disks with one side and two sides, files in parts, deleted entries, full directory sectors and damaged disks. Local checks on 129 public images opened all of them, and the hash found the directory sector of each of their 3871 files. The images of `make_qdos_image()` were not tested on a CMI. The benchmarks are `BM_QdosOpenRead` and `BM_QdosMake`.
 
 ## Record volumes and shared extent reads
 
 `read_byte_extents()` reads the bytes of a file whose `Extent::block` values are byte offsets in a source. `kHoleExtent` marks an extent of zeros that is not stored.
 
-`RecordVolume<Facts>` (`deckcast/fs/record_volume.hpp`) is the base class of the readers that keep all entries in a table in memory: `AdfsVolume`, `AkaiVolume`, `AmigaVolume`, `Apple2Volume`, `CpmVolume`, `D64Volume`, `EmuE4Volume`, `EnsoniqVolume`, `NintendoVolume`, `OperaVolume` and `XdvdfsVolume`. Each record holds the entry and the facts of the file system (`AdfsFile`, `D64File` and so on). The base class gives:
+`RecordVolume<Facts>` (`deckcast/fs/record_volume.hpp`) is the base class of the readers that keep all entries in a table in memory: `AdfsVolume`, `AkaiVolume`, `AmigaVolume`, `Apple2Volume`, `CpmVolume`, `D64Volume`, `EmuE4Volume`, `EnsoniqVolume`, `NintendoVolume`, `OperaVolume`, `QdosVolume` and `XdvdfsVolume`. Each record holds the entry and the facts of the file system (`AdfsFile`, `D64File` and so on). The base class gives:
 
 | Member | Use |
 | --- | --- |
@@ -1118,6 +1157,10 @@ The writer does not make 64Base, ADPCM audio or multisession discs. The tests ma
 - `BM_ScpTrackDecode`: decodes an SCP file of two revolutions of a 1.44 MB track to its sectors.
 - `BM_MsaEncode` and `BM_MsaDecode`: encode a 720 KB Atari ST image as an MSA file, and decode it.
 - `BM_HfeDecode`: decode the MFM tracks of an HFE file of a 1440 KiB floppy (80 cylinders, 2 sides, 18 sectors) into a flat image.
+- `BM_HfeDecodeFm`: decode the FM tracks of an HFE file of a two-sided 8-inch floppy.
+- `BM_ImdDecode`: decode an ImageDisk file of the same floppy.
+- `BM_QdosOpenRead` and `BM_QdosMake`: open a Fairlight CMI disk and read its 20 voices, and make this disk.
+- `BM_AkaiMake` and `BM_EnsoniqMake`: make an Akai floppy with 40 samples, and an Ensoniq floppy with 30 instruments.
 - `BM_CpmOpen`: open a CP/M disk of 720 KB with 256 files (a full directory), list the files and read each one.
 - `BM_D88Decode`: decode a D88 image of a 1.2 MB PC-98 disk (77 cylinders, 2 sides, 8 sectors of 1024 bytes) into a flat image.
 - `BM_FatOpenWalk`: open a FAT32 volume of 128 MiB and walk its 1000 files in 20 folders.
