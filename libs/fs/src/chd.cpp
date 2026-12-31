@@ -286,7 +286,7 @@ Result<Header> read_header(RandomFile& file) {
     Header out;
     for (usize i = 0; i < out.codecs.size(); ++i) {
         const u32 name = be32(&h[16 + i * 4]);
-        const auto* known =
+        const auto known =
             std::find_if(kCodecs.begin(), kCodecs.end(), [name](const Codec& c) { return c.name == name; });
         out.codecs[i] = known != kCodecs.end() ? *known : Codec{name, Method::none, false};
     }
