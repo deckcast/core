@@ -9,6 +9,7 @@
 #include <deckcast/media/decoder.hpp>
 #include <deckcast/media/dvd_video.hpp>
 #include <deckcast/media/video_reader.hpp>
+#include <deckcast/media/video_writer.hpp>
 
 #include <benchmark/benchmark.h>
 
@@ -158,6 +159,34 @@ void BM_VideoRead(benchmark::State& state) {
     state.SetItemsProcessed(state.iterations());
 }
 BENCHMARK(BM_VideoRead)->Unit(benchmark::kMicrosecond);
+
+/// Measures the write of PAL pictures. The argument is the VideoFileKind.
+void BM_VideoWrite(benchmark::State& state) {
+    const auto file = std::filesystem::temp_directory_path() / "dc_media_bench_write.video";
+    dc::media::VideoWriterOptions options;
+    options.kind = static_cast<dc::media::VideoFileKind>(state.range(0));
+    options.width = 922;
+    auto writer = dc::media::VideoWriter::create(file, options);
+    if (!writer.ok()) {
+        state.SkipWithError(writer.error().message.c_str());
+        return;
+    }
+    dc::media::VideoPicture picture;
+    picture.resize(922, 576);
+    for (usize i = 0; i < picture.y.size(); ++i) {
+        picture.y[i] = static_cast<dc::u16>(300 + (i * 7919) % 64 + i % 922 / 4);  // A ramp with some noise.
+    }
+    std::fill(picture.cb.begin(), picture.cb.end(), dc::u16{500});
+    std::fill(picture.cr.begin(), picture.cr.end(), dc::u16{530});
+    for (auto _ : state) {
+        benchmark::DoNotOptimize(writer.value()->write_picture(picture).ok());
+    }
+    state.SetItemsProcessed(state.iterations());
+    writer.value().reset();
+    std::error_code error;
+    std::filesystem::remove(file, error);
+}
+BENCHMARK(BM_VideoWrite)->Arg(0)->Arg(1)->Unit(benchmark::kMillisecond)->UseRealTime();
 
 /// Converts a video frame to RGBA at the height of the argument: 480 changes only the colours, 360 is a video in a
 /// window and 1080 fills an HD screen.

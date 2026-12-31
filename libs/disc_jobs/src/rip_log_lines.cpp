@@ -26,6 +26,7 @@ const char* codec_name(const std::optional<media::Codec>& codec) {
         case media::Codec::aac: return "AAC";
         case media::Codec::opus: return "Opus";
         case media::Codec::vorbis: return "Vorbis";
+        case media::Codec::wav: return "WAV";
     }
     return "unknown";
 }
