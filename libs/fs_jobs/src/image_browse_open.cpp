@@ -15,6 +15,7 @@
 #include <deckcast/fs/cd_sector.hpp>
 #include <deckcast/fs/cpm.hpp>
 #include <deckcast/fs/emu_e4.hpp>
+#include <deckcast/fs/encrypted_disc.hpp>
 #include <deckcast/fs/ensoniq.hpp>
 #include <deckcast/fs/ewf.hpp>
 #include <deckcast/fs/exfat_reader.hpp>
@@ -128,13 +129,20 @@ BrowseVolume iso_volume_entry(const fs::IsoTree& tree) {
     return out;
 }
 
-/// Finds the file system of a game disc that starts at sector 0: XDVDFS, Opera or the file table of a GameCube disc.
+/// Finds the file system of a game disc that starts at sector 0: XDVDFS, Opera, the file table of a GameCube disc, or
+/// the partitions of a Wii or Wii U disc.
 std::optional<BrowseFileSystem> game_file_system(fs::BlockSource& source) {
     if (source.block_size() != fs::kUserSectorBytes) {
         return std::nullopt;
     }
     if (fs::has_opera(source)) {
         return BrowseFileSystem::opera;
+    }
+    if (fs::has_wii_partitions(source)) {
+        return BrowseFileSystem::wii;
+    }
+    if (fs::has_wii_u_disc(source)) {
+        return BrowseFileSystem::wii_u;
     }
     if (fs::read_nintendo_header(source)) {
         return BrowseFileSystem::nintendo;
@@ -327,8 +335,11 @@ void ImageBrowser::open_track_volume(fs::ConsoleDiscInfo disc) {
 }
 
 /// Opens the volume first, because the detectors read files of it. The files of a CD-ROM XA disc that need raw sectors
-/// get them from the image.
+/// get them from the image. A PlayStation 3 disc gets a source that decrypts before a file system opens.
 Result<void> ImageBrowser::open_data_track(u64 start, const BrowseOptions& options) {
+    if (start == 0 && source_->block_size() == fs::kUserSectorBytes) {
+        info_.needs_keys = fs::open_ps3_disc(source_, options.keys) == fs::Ps3Disc::locked;
+    }
     auto opened = open_volume(start, options);
     // A disk without a disc file system has no file of a console. A search in its folders would open its sample banks.
     const bool disc_volume = opened.ok() && !info_.volumes.empty();
@@ -457,7 +468,7 @@ Result<void> ImageBrowser::open_volume(u64 start, const BrowseOptions& options) 
     // A damaged file system does not hide the others. The error is the one of the first choice.
     std::optional<Error> first_error;
     for (const int number : order) {
-        auto opened = open_listed_volume(start, info_.volumes[static_cast<usize>(number) - 1]);
+        auto opened = open_listed_volume(start, options, info_.volumes[static_cast<usize>(number) - 1]);
         if (opened.ok()) {
             info_.volume = number;
             return {};
@@ -471,7 +482,7 @@ Result<void> ImageBrowser::open_volume(u64 start, const BrowseOptions& options) 
 
 /// Opens the file system of a game disc, UDF, HFS or HFS+, or the folder tree of an ISO 9660 volume. The ISO 9660 trees
 /// are at the start of the list, in the order of the reader.
-Result<void> ImageBrowser::open_listed_volume(u64 start, const BrowseVolume& volume) {
+Result<void> ImageBrowser::open_listed_volume(u64 start, const BrowseOptions& options, const BrowseVolume& volume) {
     auto& source = *source_;
     /// Keeps the open volume of a game disc. A volume that did not open gives its error.
     const auto keep_game = [&](auto&& opened) -> Result<void> {
@@ -484,9 +495,22 @@ Result<void> ImageBrowser::open_listed_volume(u64 start, const BrowseVolume& vol
         volume_ = detail::own(std::move(opened.value()));
         return {};
     };
+    /// Keeps the partitions of an encrypted disc. A disc without a key that fits opens as an empty folder.
+    const auto keep_partitions = [&](Result<std::unique_ptr<fs::PartitionedVolume>> opened) -> Result<void> {
+        if (!opened.ok()) {
+            return opened.error();
+        }
+        info_.file_system = volume.file_system;
+        info_.blocks = source.block_count();
+        info_.needs_keys = opened.value()->locked() > 0;
+        volume_ = std::move(opened).value();
+        return {};
+    };
     switch (volume.file_system) {
         case BrowseFileSystem::opera: return keep_game(fs::open_opera(source));
         case BrowseFileSystem::xdvdfs: return keep_game(fs::open_xdvdfs(source));
+        case BrowseFileSystem::wii: return keep_partitions(fs::open_wii_disc(source, options.keys));
+        case BrowseFileSystem::wii_u: return keep_partitions(fs::open_wii_u_disc(source, options.keys));
         case BrowseFileSystem::nintendo: return keep_game(fs::open_nintendo_disc(source));
         default: break;
     }
@@ -502,10 +526,10 @@ Result<void> ImageBrowser::open_listed_volume(u64 start, const BrowseVolume& vol
         info_.blocks = source.block_count();
         volume_ = detail::own(std::move(udf.value()));
     } else {
-        fs::IsoOptions options;
-        options.session_start = start;
-        options.tree = static_cast<usize>(volume.number) - 1;
-        auto iso = fs::open_iso9660(source, options);
+        fs::IsoOptions iso_options;
+        iso_options.session_start = start;
+        iso_options.tree = static_cast<usize>(volume.number) - 1;
+        auto iso = fs::open_iso9660(source, iso_options);
         if (!iso.ok()) {
             return iso.error();
         }

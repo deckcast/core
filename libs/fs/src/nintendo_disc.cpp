@@ -175,6 +175,14 @@ std::optional<NintendoDiscInfo> read_nintendo_header(BlockSource& source) {
     return parse_header(header);
 }
 
+/// The magic number at the end of the system area tells a full disc from the data of a partition.
+bool has_wii_partitions(BlockSource& source) {
+    const auto header = read_nintendo_header(source);
+    std::array<u8, 4> magic{};
+    return header && header->kind == NintendoDiscKind::wii && bytes_of(source) >= kWiiSystemMagicAt + magic.size() &&
+           source.read_bytes(kWiiSystemMagicAt, magic).ok() && be32(magic.data()) == kWiiSystemMagic;
+}
+
 /// Reads the header, then the system files and the file table. A Wii partition has no partition table inside it.
 Result<NintendoVolume> open_nintendo_disc(BlockSource& source) {
     Header header{};
@@ -189,12 +197,8 @@ Result<NintendoVolume> open_nintendo_disc(BlockSource& source) {
     if (!info) {
         return fail(ErrorCode::parse, "The source has no GameCube or Wii disc");
     }
-    if (info->kind == NintendoDiscKind::wii && size >= kWiiSystemMagicAt + 4) {
-        std::array<u8, 4> magic{};
-        if (source.read_bytes(kWiiSystemMagicAt, magic).ok() && be32(magic.data()) == kWiiSystemMagic) {
-            return fail(ErrorCode::unsupported,
-                        "The partitions of a Wii disc are encrypted, and this version cannot open them");
-        }
+    if (has_wii_partitions(source)) {
+        return fail(ErrorCode::unsupported, "The partitions of a Wii disc are encrypted: open them with its keys");
     }
     const u32 shift = info->kind == NintendoDiscKind::wii ? 2 : 0;
     const u64 dol = u64{be32(&header[0x420])} << shift;

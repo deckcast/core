@@ -46,8 +46,9 @@ private:
 /// @param out The output, which the runs must fill.
 [[nodiscard]] Result<void> unpack_rvz(std::span<const u8> in, u64 offset, std::span<u8> out);
 
-/// Opens a WIA or RVZ file. The ranges of Wii partitions give unsupported, because the file keeps them without the
-/// encryption of the disc.
+/// Opens a WIA or RVZ file. The file keeps the partitions of a Wii disc without their hashes and their encryption, and
+/// it has the title key of each partition. The reader makes the hashes and the encryption again, so that the source has
+/// the same bytes as the disc. This fails with unsupported in a build without OpenSSL.
 [[nodiscard]] Result<std::unique_ptr<PackedByteSource>> open_wia(std::unique_ptr<RandomFile> file, PackedFormat format);
 
 }  // namespace dc::fs::detail

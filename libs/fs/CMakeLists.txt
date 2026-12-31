@@ -77,8 +77,12 @@ dc_add_library(fs
     src/photo_cd.cpp
     src/photo_cd_writer.cpp
     src/fat32.cpp
+    src/disc_crypto.cpp
+    src/encrypted_disc.cpp
     src/game_containers.cpp
     src/wia.cpp
+    src/wii_cluster.cpp
+    src/wii_u_disc.cpp
     src/fat_editor.cpp
     src/fat_image.cpp
     src/exfat_reader.cpp
@@ -200,6 +204,7 @@ dc_add_library(fs
     tests/volume_test.cpp
     tests/record_volume_test.cpp
     tests/checksum_test.cpp
+    tests/encrypted_disc_test.cpp
     tests/game_containers_test.cpp
     tests/packed_image_test.cpp
     tests/photo_cd_test.cpp
@@ -291,7 +296,7 @@ endif()
 if(TARGET dc_fs_tests)
   target_include_directories(dc_fs_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/src)
 endif()
-# The DMG reader and writer use the crypto library of OpenSSL for encrypted images when it is there.
+# The DMG reader and writer and the readers of encrypted game discs use the crypto library of OpenSSL when it is there.
 if(TARGET deckcast::openssl_crypto)
   target_link_libraries(dc_fs PRIVATE deckcast::openssl_crypto)
   set(_dc_fs_openssl 1)

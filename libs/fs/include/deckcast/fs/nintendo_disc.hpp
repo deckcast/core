@@ -72,6 +72,9 @@ private:
 /// Reads the header of a GameCube or Wii disc, or gives nothing for another source.
 [[nodiscard]] std::optional<NintendoDiscInfo> read_nintendo_header(BlockSource& source);
 
+/// Tells if a source is a full Wii disc, with a partition table and encrypted partitions. encrypted_disc.hpp opens it.
+[[nodiscard]] bool has_wii_partitions(BlockSource& source);
+
 /// Opens a GameCube disc, or the decrypted data of a Wii partition. It fails with parse for another source or a damaged
 /// file table, with unsupported for a full Wii disc (its partitions are encrypted), and with the errors of the source.
 [[nodiscard]] Result<NintendoVolume> open_nintendo_disc(BlockSource& source);

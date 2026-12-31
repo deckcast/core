@@ -76,6 +76,8 @@ const char* to_string(BrowseFileSystem file_system) noexcept {
         case BrowseFileSystem::opera: return "3DO Opera";
         case BrowseFileSystem::xdvdfs: return "Xbox XDVDFS";
         case BrowseFileSystem::nintendo: return "GameCube";
+        case BrowseFileSystem::wii: return "Wii partitions";
+        case BrowseFileSystem::wii_u: return "Wii U partitions";
         case BrowseFileSystem::tracks: return "Tracks";
     }
     return "ISO 9660";

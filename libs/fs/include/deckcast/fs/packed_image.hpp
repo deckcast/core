@@ -14,8 +14,8 @@
 /// - GZ (gzip): a reader keeps access points every 4 MiB, so that a read at random goes back to the nearest point.
 /// - BZ2 (bzip2): each bzip2 block is found by its signature and is read alone.
 /// - GCZ, WBFS, WIA, RVZ and the CISO of Nintendo discs (GameCube and Wii), and WUX (Wii U). They only leave out or
-///   compress sectors. The partitions of a Wii or Wii U disc stay encrypted. A WIA or RVZ file of a Wii disc keeps the
-///   partitions without their encryption, so these ranges give unsupported.
+///   compress sectors. The partitions of a Wii or Wii U disc stay encrypted. A WIA or RVZ file keeps the
+///   partitions of a Wii disc without their encryption: the reader makes the encryption again (it needs OpenSSL).
 /// - ZIP: the largest file of the archive (stored or deflate), with ZIP64.
 ///
 /// Each format is written from public descriptions: the maxcso format notes for CSO, ZSO and DAX, the ISZ format

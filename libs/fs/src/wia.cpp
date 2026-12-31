@@ -5,9 +5,11 @@
 
 #include "codecs.hpp"
 #include "le_bytes.hpp"
+#include "wii_cluster.hpp"
 
 #include <algorithm>
 #include <cstring>
+#include <optional>
 #include <string>
 #include <utility>
 #include <vector>
@@ -40,11 +42,12 @@ struct WiaCompression {
 
 /// A range of the disc and the groups that hold it.
 struct WiaRange {
-    u64 start{0};           ///< The first byte on the disc.
-    u64 end{0};             ///< The byte after the range.
-    u32 group{0};           ///< The first group.
-    u32 groups{0};          ///< The number of groups.
-    bool partition{false};  ///< The data of a Wii partition, which is stored without its encryption.
+    u64 start{0};                    ///< The first byte on the disc.
+    u64 end{0};                      ///< The byte after the range.
+    u32 group{0};                    ///< The first group.
+    u32 groups{0};                   ///< The number of groups.
+    std::optional<usize> partition;  ///< The partition, for data that is stored without its encryption.
+    u64 data_start{0};               ///< The first byte of the data of the partition on the disc.
 };
 
 /// The place of a chunk in the file.
@@ -95,20 +98,24 @@ Result<usize> expand_purge(std::span<const u8> in, std::span<u8> out) {
     return out.size();
 }
 
+/// Expands bytes with the method of the file into out. Gives the bytes written.
+Result<usize> expand_some(const WiaCompression& c, std::span<const u8> in, std::span<u8> out) {
+    switch (c.method) {
+        case WiaMethod::purge: return expand_purge(in, out);
+        case WiaMethod::bzip2: return bunzip2_block(in, out);
+        case WiaMethod::lzma:
+        case WiaMethod::lzma2: return raw_lzma_decompress(in, out, c.lzma);
+        case WiaMethod::zstd: return zstd_decompress(in, out);
+        case WiaMethod::none: break;
+    }
+    const usize n = std::min(in.size(), out.size());
+    std::copy_n(in.begin(), n, out.begin());
+    return n;
+}
+
 /// Expands bytes with the method of the file into out. The result must fill out.
 Result<void> expand(const WiaCompression& c, std::span<const u8> in, std::span<u8> out) {
-    Result<usize> n = usize{0};
-    switch (c.method) {
-        case WiaMethod::none:
-            n = std::min(in.size(), out.size());
-            std::copy_n(in.begin(), n.value(), out.begin());
-            break;
-        case WiaMethod::purge: n = expand_purge(in, out); break;
-        case WiaMethod::bzip2: n = bunzip2_block(in, out); break;
-        case WiaMethod::lzma:
-        case WiaMethod::lzma2: n = raw_lzma_decompress(in, out, c.lzma); break;
-        case WiaMethod::zstd: n = zstd_decompress(in, out); break;
-    }
+    const auto n = expand_some(c, in, out);
     if (!n.ok()) {
         return n.error();
     }
@@ -118,19 +125,48 @@ Result<void> expand(const WiaCompression& c, std::span<const u8> in, std::span<u
     return {};
 }
 
+/// A hash that is different from the hash that the data gives.
+struct HashException {
+    usize at{0};                ///< The byte in the hash blocks of a group, one after the other.
+    std::array<u8, 20> hash{};  ///< The hash of the disc.
+};
+
+/// Reads one list of exceptions: a 16-bit number and then the entries. It gives the bytes of the list, or no value for
+/// a list that is longer than the data.
+/// @param base The byte in the hash blocks of the group where the offsets of the list start.
+std::optional<usize> read_exceptions(std::span<const u8> in, usize base, std::vector<HashException>& out) {
+    constexpr usize kEntry = 22;
+    if (in.size() < 2) {
+        return std::nullopt;
+    }
+    const usize count = be16(in.data());
+    if (2 + count * kEntry > in.size()) {
+        return std::nullopt;
+    }
+    for (usize i = 0; i < count; ++i) {
+        const u8* p = &in[2 + i * kEntry];
+        HashException e;
+        e.at = base + be16(p);
+        std::copy_n(p + 2, e.hash.size(), e.hash.begin());
+        out.push_back(e);
+    }
+    return 2 + count * kEntry;
+}
+
 /// The image of a WIA or RVZ file. The last chunk that was expanded stays in memory.
 class WiaSource final : public PackedByteSource {
 public:
     /// Keeps the file and its tables. The ranges are in the order of the disc.
     WiaSource(std::unique_ptr<RandomFile> file, u64 size, u32 chunk, WiaCompression compression,
-              std::vector<WiaRange> ranges, std::vector<WiaGroup> groups, std::span<const u8, kDiscStart> start,
-              PackedInfo info)
+              std::vector<WiaRange> ranges, std::vector<WiaGroup> groups, std::vector<AesCbc> keys,
+              std::span<const u8, kDiscStart> start, PackedInfo info)
         : PackedByteSource(size, std::move(info)),
           file_(std::move(file)),
           chunk_(chunk),
           compression_(compression),
           ranges_(std::move(ranges)),
-          groups_(std::move(groups)) {
+          groups_(std::move(groups)),
+          keys_(std::move(keys)) {
         std::copy(start.begin(), start.end(), start_.begin());
         mutable_info().block_bytes = chunk;
     }
@@ -164,8 +200,7 @@ private:
     /// Copies bytes of one range from its chunks.
     Result<void> read_range(const WiaRange& range, u64 at, std::span<u8> out) {
         if (range.partition) {
-            return fail(ErrorCode::unsupported,
-                        name_of(file_->path()) + " keeps this part of the disc without its encryption");
+            return read_partition(range, at, out);
         }
         for (usize done = 0; done < out.size();) {
             const u64 in_range = at + done - range.start;
@@ -212,7 +247,127 @@ private:
         return unpack_rvz(packed_, disc_offset, cache_);
     }
 
+    /// Copies bytes of a Wii partition. They come from groups of 64 clusters that the reader hashes and encrypts.
+    Result<void> read_partition(const WiaRange& range, u64 at, std::span<u8> out) {
+        for (usize done = 0; done < out.size();) {
+            const u64 in_range = at + done - range.start;
+            const u64 start = range.start + in_range / kWiiGroup * kWiiGroup;
+            const usize skip = static_cast<usize>(in_range % kWiiGroup);
+            const usize n = std::min(out.size() - done, kWiiGroup - skip);
+            if (disc_group_at_ != start) {
+                disc_group_at_ = kNoOffset;
+                if (auto r = make_group(range, start); !r.ok()) {
+                    return fail(r.error().code, r.error().message + " in " + name_of(file_->path()));
+                }
+                disc_group_at_ = start;
+            }
+            std::memcpy(out.data() + done, disc_group_.data() + skip, n);
+            done += n;
+        }
+        return {};
+    }
+
+    /// Makes the 2 MiB of the disc that start at a byte: the data of the chunks, the hashes, the exceptions and the
+    /// encryption. A group at the end of the range has zeros after its data.
+    Result<void> make_group(const WiaRange& range, u64 start) {
+        disc_group_.assign(kWiiGroup, 0);
+        exceptions_.clear();
+        const u64 end = std::min(range.end, start + kWiiGroup);
+        // A chunk can be larger or smaller than a group. Both are whole clusters.
+        for (u64 at = start; at < end;) {
+            const u64 index = (at - range.start) / chunk_;
+            const u64 chunk_start = range.start + index * chunk_;
+            const u64 chunk_end = std::min(chunk_start + chunk_, range.end);
+            if (index >= range.groups) {
+                return fail(ErrorCode::parse, "The file has too few chunks");
+            }
+            if (auto r = load_partition_chunk(range, range.group + static_cast<u32>(index), chunk_start, chunk_end);
+                !r.ok()) {
+                return r;
+            }
+            const u64 stop = std::min(chunk_end, end);
+            for (u64 cluster = at; cluster < stop; cluster += kWiiCluster) {
+                const usize from = static_cast<usize>((cluster - chunk_start) / kWiiCluster) * kWiiClusterData;
+                std::memcpy(&disc_group_[static_cast<usize>(cluster - start) + kWiiClusterHashes], &chunk_data_[from],
+                            kWiiClusterData);
+            }
+            const usize list = static_cast<usize>((at - chunk_start) / kWiiGroup);
+            const usize base = static_cast<usize>((at - start) / kWiiCluster) * kWiiClusterHashes;
+            for (HashException e : chunk_exceptions_[list]) {
+                e.at += base;
+                exceptions_.push_back(e);
+            }
+            at = stop;
+        }
+        hash_wii_group(std::span<u8, kWiiGroup>(disc_group_));
+        for (const HashException& e : exceptions_) {
+            const usize cluster = e.at / kWiiClusterHashes;
+            const usize in_cluster = e.at % kWiiClusterHashes;
+            if (cluster < kWiiGroupClusters && in_cluster + e.hash.size() <= kWiiClusterHashes) {
+                std::copy(e.hash.begin(), e.hash.end(), &disc_group_[cluster * kWiiCluster + in_cluster]);
+            }
+        }
+        if (!encrypt_wii_clusters(keys_[*range.partition], disc_group_)) {
+            return fail(ErrorCode::unsupported, "This build cannot make the encryption of a Wii disc");
+        }
+        return {};
+    }
+
+    /// Expands a chunk of a partition: the lists of exceptions, one for each 2 MiB, and then the data.
+    Result<void> load_partition_chunk(const WiaRange& range, u32 group_index, u64 start, u64 end) {
+        if (partition_chunk_ == group_index) {
+            return {};
+        }
+        partition_chunk_ = kNoGroup;
+        const WiaGroup& group = groups_[group_index];
+        const usize lists = std::max<usize>(1, chunk_ / kWiiGroup);
+        chunk_exceptions_.assign(lists, {});
+        chunk_data_.assign(static_cast<usize>((end - start) / kWiiCluster) * kWiiClusterData, 0);
+        if (group.stored != 0) {
+            stored_.resize(group.stored);
+            if (auto r = file_->read(group.offset, stored_); !r.ok()) {
+                return r;
+            }
+            const WiaCompression method = group.compressed ? compression_ : WiaCompression{};
+            // The simple methods keep the lists plain before the data. The others compress both.
+            const bool plain_lists = method.method == WiaMethod::none || method.method == WiaMethod::purge;
+            if (!plain_lists) {
+                constexpr usize kMaxList = 2 + 22 * 3328;
+                packed_.resize(lists * kMaxList + std::max<usize>(chunk_data_.size(), group.packed));
+                const auto n = expand_some(method, stored_, packed_);
+                if (!n.ok()) {
+                    return n.error();
+                }
+                packed_.resize(n.value());
+            }
+            std::span<const u8> rest(plain_lists ? stored_ : packed_);
+            usize used = 0;
+            for (auto& list : chunk_exceptions_) {
+                const auto n = read_exceptions(rest.subspan(used), 0, list);
+                if (!n) {
+                    return fail(ErrorCode::parse, "A chunk has a damaged list of hashes");
+                }
+                used += *n;
+            }
+            if (plain_lists) {
+                used = std::min((used + 3) / 4 * 4, rest.size());
+            }
+            rest = rest.subspan(used);
+            // The padding of RVZ counts only the data of the partition, without the hashes.
+            const u64 data_offset = (start - range.data_start) / kWiiCluster * kWiiClusterData;
+            const auto r = group.packed != 0 ? unpack_rvz(rest, data_offset, chunk_data_)
+                                             : expand(method.method == WiaMethod::purge ? method : WiaCompression{},
+                                                      rest, chunk_data_);
+            if (!r.ok()) {
+                return r;
+            }
+        }
+        partition_chunk_ = group_index;
+        return {};
+    }
+
     static constexpr u32 kNoGroup = 0xFFFFFFFF;
+    static constexpr u64 kNoOffset = ~u64{0};
     std::unique_ptr<RandomFile> file_;
     u32 chunk_;
     WiaCompression compression_;
@@ -223,6 +378,15 @@ private:
     std::vector<u8> stored_;
     std::vector<u8> packed_;
     u32 cached_{kNoGroup};
+
+    // The Wii partitions.
+    std::vector<AesCbc> keys_;  ///< The title keys, by partition.
+    std::vector<u8> chunk_data_;
+    std::vector<std::vector<HashException>> chunk_exceptions_;
+    u32 partition_chunk_{kNoGroup};
+    std::vector<HashException> exceptions_;
+    std::vector<u8> disc_group_;
+    u64 disc_group_at_{kNoOffset};
 };
 
 /// Reads a table of the file. The method of the file can compress it.
@@ -359,12 +523,22 @@ Result<std::unique_ptr<PackedByteSource>> open_wia(std::unique_ptr<RandomFile> f
     if (!table.ok()) {
         return table.error();
     }
+    std::vector<AesCbc> keys;
     for (usize at = 0; at + 48 <= table.value().size() && partition_bytes >= 48; at += partition_bytes) {
+        const u8* row = &table.value()[at];
+        DiscKey key{};
+        std::copy_n(row, key.size(), key.begin());
+        keys.emplace_back(key, AesCbc::Mode::encrypt);
+        const u64 data_start = u64{be32(row + 16)} * kSector;
         for (usize i = 0; i < 2; ++i) {
-            const u8* p = &table.value()[at + 16 + i * 16];
+            const u8* p = row + 16 + i * 16;
             const u64 start = u64{be32(p)} * kSector;
-            ranges.push_back({start, start + u64{be32(p + 4)} * kSector, be32(p + 8), be32(p + 12), true});
+            const u64 end = std::min(size, start + u64{be32(p + 4)} * kSector);
+            ranges.push_back({start, end, be32(p + 8), be32(p + 12), keys.size() - 1, std::min(data_start, start)});
         }
+    }
+    if (!keys.empty() && chunk % kWiiGroup != 0 && kWiiGroup % chunk != 0) {
+        return fail(ErrorCode::parse, name + " has a chunk size that does not agree with the groups of a Wii disc");
     }
     table = read_table(*file, compression, raw_at, raw_stored, u64{raw_count} * 24);
     if (!table.ok()) {
@@ -377,7 +551,7 @@ Result<std::unique_ptr<PackedByteSource>> open_wia(std::unique_ptr<RandomFile> f
         if (start > size || bytes > size - start) {
             return fail(ErrorCode::parse, name + " has a range outside the disc");
         }
-        ranges.push_back({start / kSector * kSector, start + bytes, be32(p + 16), be32(p + 20), false});
+        ranges.push_back({start / kSector * kSector, start + bytes, be32(p + 16), be32(p + 20), std::nullopt, 0});
     }
     std::erase_if(ranges, [](const WiaRange& r) { return r.end <= r.start; });
     std::sort(ranges.begin(), ranges.end(), [](const WiaRange& a, const WiaRange& b) { return a.start < b.start; });
@@ -410,9 +584,9 @@ Result<std::unique_ptr<PackedByteSource>> open_wia(std::unique_ptr<RandomFile> f
     }
     PackedInfo info;
     info.format = format;
-    return std::unique_ptr<PackedByteSource>(
-        std::make_unique<WiaSource>(std::move(file), size, chunk, compression, std::move(ranges), std::move(groups),
-                                    std::span<const u8, kDiscStart>(d + 16, kDiscStart), std::move(info)));
+    return std::unique_ptr<PackedByteSource>(std::make_unique<WiaSource>(
+        std::move(file), size, chunk, compression, std::move(ranges), std::move(groups), std::move(keys),
+        std::span<const u8, kDiscStart>(d + 16, kDiscStart), std::move(info)));
 }
 
 }  // namespace dc::fs::detail

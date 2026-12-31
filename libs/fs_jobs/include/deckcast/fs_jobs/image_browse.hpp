@@ -15,15 +15,17 @@
 /// table (MBR, GPT or Apple) and opens one partition. The browser never changes the image. Run the extract on a worker
 /// thread. For a disc in a drive, give a source that reads the drive to open_source_browser().
 ///
-/// The browser also opens the discs of game consoles: the file systems of 3DO, Xbox, Xbox 360 and GameCube discs, and
-/// the tracks of discs that have no file system (PC Engine, PC-FX and Jaguar). BrowseInfo::console names the console
-/// and the game. On a CD-ROM XA disc, a file with Form 2 or interleaved sectors (video and sound) reads as a RIFF file
-/// of raw sectors, as Windows copies it, because its 2048-byte blocks alone lose data.
+/// The browser also opens the discs of game consoles: the file systems of 3DO, Xbox, Xbox 360 and GameCube discs, the
+/// encrypted discs of Wii, Wii U and PlayStation 3 with the keys of the user, and the tracks of discs that have no file
+/// system (PC Engine, PC-FX and Jaguar). BrowseInfo::console names the console and the game. On a CD-ROM XA disc, a
+/// file with Form 2 or interleaved sectors (video and sound) reads as a RIFF file of raw sectors, as Windows copies it,
+/// because its 2048-byte blocks alone lose data.
 
 #include <deckcast/base/result.hpp>
 #include <deckcast/base/types.hpp>
 #include <deckcast/fs/console_disc.hpp>
 #include <deckcast/fs/disc_image.hpp>
+#include <deckcast/fs/disc_keys.hpp>
 #include <deckcast/fs/iso9660.hpp>
 #include <deckcast/fs/recover.hpp>
 #include <deckcast/fs/volume.hpp>
@@ -72,6 +74,8 @@ enum class BrowseFileSystem {
     opera,       ///< The Opera file system of a 3DO disc.
     xdvdfs,      ///< XDVDFS, as on the game partition of an Xbox or Xbox 360 disc.
     nintendo,    ///< The file table of a GameCube disc.
+    wii,         ///< The partitions of a Wii disc as folders (fs::open_wii_disc()).
+    wii_u,       ///< The partitions of a Wii U disc as folders (fs::open_wii_u_disc()).
     tracks,      ///< The tracks as files, for a console whose discs have no file system (fs::TrackVolume).
 };
 
@@ -90,6 +94,9 @@ struct BrowseOptions {
     /// The file system to open on a disc that has more than one (BrowseVolume::number). It goes before prefer_iso and
     /// prefer_hfs. Empty opens the file system with the most complete names.
     std::optional<int> volume;
+    /// The keys of the user for a Wii, Wii U or PlayStation 3 disc, from fs::read_disc_keys(). The browser tries each
+    /// key, and does not write a key to a file or a message.
+    std::vector<fs::DiscKey> keys;
 };
 
 /// One file system of a disc. A disc can have more than one, for example ISO 9660, Joliet and UDF. They usually show
@@ -139,6 +146,10 @@ struct BrowseInfo {
     std::string archive_format;
     /// The archive has encrypted files and the browser has no password: it lists the files, but their reads fail.
     bool needs_password{false};
+    /// The disc of a console has encrypted parts that no key of BrowseOptions::keys opens. A Wii or Wii U disc then
+    /// shows only the partitions that opened. A PlayStation 3 disc lists its files, but the reads of the encrypted
+    /// files fail.
+    bool needs_keys{false};
     /// The file systems of the data track of a disc. Empty on a hard disk, a floppy or an archive.
     std::vector<BrowseVolume> volumes;
     int volume{0};  ///< The open file system (BrowseVolume::number), or 0 when volumes is empty.
@@ -305,7 +316,7 @@ private:
     [[nodiscard]] Result<void> open_data_track(u64 start, const BrowseOptions& options);
 
     /// Opens a file system of info_.volumes on source_, for the data track that starts at sector start (absolute).
-    [[nodiscard]] Result<void> open_listed_volume(u64 start, const BrowseVolume& volume);
+    [[nodiscard]] Result<void> open_listed_volume(u64 start, const BrowseOptions& options, const BrowseVolume& volume);
 
     /// Opens the files and folders of logical evidence (L01, Lx01). The browser has no source_ then.
     [[nodiscard]] static Result<std::unique_ptr<ImageBrowser>> open_logical_browser(const std::filesystem::path& image);

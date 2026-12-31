@@ -44,6 +44,7 @@
 #include "arj_writer.hpp"
 #include "chm_writer.hpp"
 #include "emu_e4_image.hpp"
+#include "encrypted_disc_images.hpp"
 #include "exfat_image.hpp"
 #include "game_disc_images.hpp"
 #include "hfe_writer.hpp"
@@ -1791,6 +1792,47 @@ TEST(ImageBrowser, OpensGameDiscsWithTheirOwnFileSystems) {
         ASSERT_TRUE(report.ok());
         EXPECT_EQ(read_file(dir.path() / "out" / std::filesystem::path(c.path).filename()), data);
     }
+}
+
+/// Without a key, an encrypted disc opens and asks for keys. With the key, its files extract.
+TEST(ImageBrowser, OpensEncryptedGameDiscsWithTheKeysOfTheUser) {
+    if (!fs::disc_decryption_available()) {
+        GTEST_SKIP() << "This build has no OpenSSL";
+    }
+    TestDir dir;
+    const auto key = fs::test::test_key(0x31);
+    const auto data = pattern(70000, 5);
+    std::vector<u8> program;
+    test::write_file(dir.path() / "wii.iso", fs::test::make_wii_disc({{"a/b.bin", data}}, key, key));
+    test::write_file(dir.path() / "ps3.iso", fs::test::make_ps3_disc(&key, program));
+
+    auto locked = open_image_browser(dir.path() / "wii.iso");
+    ASSERT_TRUE(locked.ok()) << locked.error().message;
+    EXPECT_TRUE(locked.value()->info().needs_keys);
+    EXPECT_EQ(locked.value()->info().file_system, BrowseFileSystem::wii);
+    EXPECT_EQ(locked.value()->info().console.system, fs::ConsoleSystem::wii);
+    EXPECT_TRUE(locked.value()->list("/").value().empty());
+    locked = open_image_browser(dir.path() / "ps3.iso");
+    ASSERT_TRUE(locked.ok()) << locked.error().message;
+    EXPECT_TRUE(locked.value()->info().needs_keys);
+    EXPECT_EQ(locked.value()->info().console.system, fs::ConsoleSystem::playstation3);
+    EXPECT_EQ(locked.value()->info().console.product, "TEST-00001");
+    const auto refused = locked.value()->extract("/PS3_GAME/USRDIR/EBOOT.BIN", dir.path() / "no");
+    ASSERT_TRUE(refused.ok());
+    EXPECT_EQ(refused.value().failed.size(), 1U);
+
+    BrowseOptions options;
+    options.keys = {fs::test::test_key(1), key};
+    auto open = open_image_browser(dir.path() / "wii.iso", options);
+    ASSERT_TRUE(open.ok());
+    EXPECT_FALSE(open.value()->info().needs_keys);
+    ASSERT_TRUE(open.value()->extract("/DATA/files/a/b.bin", dir.path() / "out").ok());
+    EXPECT_EQ(read_file(dir.path() / "out" / "b.bin"), data);
+    open = open_image_browser(dir.path() / "ps3.iso", options);
+    ASSERT_TRUE(open.ok());
+    EXPECT_FALSE(open.value()->info().needs_keys);
+    ASSERT_TRUE(open.value()->extract("/PS3_GAME/USRDIR/EBOOT.BIN", dir.path() / "out").ok());
+    EXPECT_EQ(read_file(dir.path() / "out" / "EBOOT.BIN"), program);
 }
 
 /// An Xbox 360 disc opens its game partition first, and the video partition stays in the list.

@@ -411,6 +411,10 @@ bool detect_playstation3(const DiscProbe& p, ConsoleDiscInfo& out) {
     }
     out.system = ConsoleSystem::playstation3;
     apply_sfo(p.small_file("/PS3_GAME/PARAM.SFO"), out);
+    if (out.product.empty() && p.has_text(kSector, "PlayStation3")) {
+        // Sector 1 has the product code, also on a disc that has no key here.
+        out.product = p.field(kSector + 16, 32);
+    }
     out.boot_file = "PS3_GAME/USRDIR/EBOOT.BIN";
     return true;
 }
