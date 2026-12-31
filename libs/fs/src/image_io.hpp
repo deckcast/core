@@ -20,8 +20,12 @@
 #include <memory>
 #include <span>
 #include <string>
+#include <vector>
 
 namespace dc::fs::detail {
+
+/// Reads a whole file. It fails with not_found when the file cannot be opened.
+[[nodiscard]] Result<std::vector<u8>> read_file_bytes(const std::filesystem::path& file);
 
 /// Tells if all bytes are zero.
 [[nodiscard]] bool all_zero(std::span<const u8> bytes) noexcept;

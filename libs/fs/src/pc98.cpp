@@ -5,6 +5,7 @@
 #include <deckcast/fs/block_source.hpp>
 #include <deckcast/fs/pc98.hpp>
 
+#include "image_io.hpp"
 #include "le_bytes.hpp"
 #include "text_codec.hpp"
 
@@ -97,15 +98,6 @@ void read_d88_track(std::span<const u8> file, usize at, usize end, std::vector<D
         out.push_back(s);
         at += kD88Sector + length;
     }
-}
-
-/// Reads a whole file.
-Result<std::vector<u8>> read_bytes(const std::filesystem::path& file) {
-    std::ifstream in(file, std::ios::binary);
-    if (!in) {
-        return fail(ErrorCode::not_found, "Cannot open the floppy image");
-    }
-    return std::vector<u8>((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
 }
 
 }  // namespace
@@ -312,13 +304,13 @@ bool is_pc98_image_file(const std::filesystem::path& file) {
     if (lower_extension(file) == ".hdm") {
         return size == kHdmBytes;
     }
-    auto bytes = read_bytes(file);
+    auto bytes = detail::read_file_bytes(file);
     return bytes.ok() && (is_d88(bytes.value()) || is_fdi(bytes.value()));
 }
 
 /// Decodes the file and keeps its sectors in memory.
 Result<std::unique_ptr<BlockSource>> open_pc98_source(const std::filesystem::path& file) {
-    auto bytes = read_bytes(file);
+    auto bytes = detail::read_file_bytes(file);
     if (!bytes.ok()) {
         return bytes.error();
     }

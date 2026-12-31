@@ -11,6 +11,19 @@
 
 namespace dc::fs::detail {
 
+/// Reads the file through one buffer of its size.
+Result<std::vector<u8>> read_file_bytes(const std::filesystem::path& file) {
+    auto in = RandomFile::open(file);
+    if (!in.ok()) {
+        return in.error();
+    }
+    std::vector<u8> bytes(static_cast<usize>(in.value()->size()));
+    if (auto r = in.value()->read(0, bytes); !r.ok()) {
+        return r.error();
+    }
+    return bytes;
+}
+
 /// Compares the bytes with zero, eight at a time where it can.
 bool all_zero(std::span<const u8> bytes) noexcept {
     usize i = 0;
