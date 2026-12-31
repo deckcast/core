@@ -231,7 +231,8 @@ Result<void> GuestStore::forget(NightId night) {
         return locked;
     }
     for (const char* sql :
-         {"DELETE FROM venue_message WHERE night_id = ?", "DELETE FROM venue_phone WHERE night_id = ?"}) {
+         {"DELETE FROM venue_quiz_answer WHERE night_id = ?", "DELETE FROM venue_message WHERE night_id = ?",
+          "DELETE FROM venue_phone WHERE night_id = ?"}) {
         if (auto removed = db_->run(sql, {night}); !removed) {
             return removed.error();
         }

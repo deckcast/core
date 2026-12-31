@@ -32,12 +32,13 @@ protected:
         nights_ = open_store<NightStore>(config, "vox");
         guests_ = open_store<GuestStore>(config, "vox");
         singers_ = open_store<SingerStore>(config, "vox");
+        quiz_ = open_store<QuizStore>(config, "vox");
         requests_ = std::move(RequestStore::open(config, "floor", "vox")).value();
-        ASSERT_TRUE(nights_ && guests_ && singers_ && requests_);
+        ASSERT_TRUE(nights_ && guests_ && singers_ && quiz_ && requests_);
         night_ = nights_->add_night(dc::venue::test::sample_night()).value_or(0);
         GuestRules rules;
         rules.blocked_words = {"darn"};
-        desk_.emplace(night_, GuestDesk::Sources{*guests_, *requests_, *singers_, pool_, pool_}, rules);
+        desk_.emplace(night_, GuestDesk::Sources{*guests_, *requests_, *singers_, *quiz_, pool_, pool_}, rules);
     }
 
     /// Gives a phone with a name.
@@ -61,6 +62,7 @@ protected:
     std::unique_ptr<NightStore> nights_;
     std::unique_ptr<GuestStore> guests_;
     std::unique_ptr<SingerStore> singers_;
+    std::unique_ptr<QuizStore> quiz_;
     std::unique_ptr<RequestStore> requests_;
     std::optional<GuestDesk> desk_;
     NightId night_{0};
@@ -69,7 +71,7 @@ protected:
 /// Checks the hours, the block and the name for each part.
 TEST_F(GuestDeskTest, EachPartHasTheSameTests) {
     GuestPhone p = desk_->visit("a").value();
-    ASSERT_EQ(desk_->parts().size(), 3U);
+    ASSERT_EQ(desk_->parts().size(), 4U);
     for (GuestPart* part : desk_->parts()) {
         EXPECT_FALSE(part->name().empty());
         EXPECT_EQ(part->admits(p, at(0)), name_needed);
@@ -175,6 +177,7 @@ TEST_F(GuestDeskTest, Messages) {
 TEST(GuestSettingsFile, KeepsTheWords) {
     GuestSettings settings;
     settings.messages_on = false;
+    settings.quiz_on = false;
     settings.messages.messages = 5;
     settings.rules.ask_name = false;
     settings.rules.blocked_words = {"heck", "two words"};
@@ -182,6 +185,7 @@ TEST(GuestSettingsFile, KeepsTheWords) {
     settings.write(file, "guests");
     const GuestSettings again = GuestSettings::read(file, "guests");
     EXPECT_FALSE(again.messages_on);
+    EXPECT_FALSE(again.quiz_on);
     EXPECT_TRUE(again.songs_on);
     EXPECT_EQ(again.messages.messages, 5);
     EXPECT_FALSE(again.rules.ask_name);

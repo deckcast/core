@@ -3,13 +3,14 @@
 #pragma once
 
 /// @file
-/// The web page on which guests ask for songs, vote, sign up to sing and send messages from a phone. It needs no app
-/// and no sign-in. A phone gets a random key in a cookie, and dc_venue decides what the phone can do.
+/// The web page on which guests ask for songs, vote, sign up to sing, send messages and play the quiz on a phone. It
+/// needs no app and no sign-in. A phone gets a random key in a cookie, and dc_venue decides what the phone can do.
 
 #include <deckcast/base/types.hpp>
 #include <deckcast/library/song_requests.hpp>
 #include <deckcast/server/router.hpp>
 #include <deckcast/venue/guest_desk.hpp>
+#include <deckcast/venue/quiz_store.hpp>
 #include <deckcast/venue/singer_store.hpp>
 #include <deckcast/venue/song_pool.hpp>
 #include <deckcast/venue/song_search.hpp>
@@ -57,6 +58,7 @@ public:
         venue::GuestDesk& desk;           ///< The rules.
         library::RequestStore& requests;  ///< The requests to the DJ. The store that the desk uses.
         venue::SingerStore& singers;      ///< The singers. The store that the desk uses.
+        venue::QuizStore& quiz;           ///< The quiz. The store that the desk uses.
         const venue::SongPool& songs;     ///< The songs that a guest can request.
         const venue::SongPool& to_sing;   ///< The songs that a guest can sing.
     };
@@ -93,6 +95,8 @@ private:
         s64 read_ms{0};
         std::vector<library::SongRequest> requests;
         venue::SingerList singers;
+        venue::QuizPlan quiz;
+        venue::QuizTable table;  ///< The points. Empty when no quiz is on the phones.
     };
 
     /// An action of a guest: it gets the phone and the JSON object of the body as a text that is parsed one time.
@@ -119,6 +123,9 @@ private:
     [[nodiscard]] Result<venue::GuestReply> withdraw(const venue::GuestPhone& phone, const Body& body, s64 now_ms);
     /// Sends a message.
     [[nodiscard]] Result<venue::GuestReply> send(const venue::GuestPhone& phone, const Body& body, s64 now_ms);
+
+    /// Answers a question of the quiz.
+    [[nodiscard]] Result<venue::GuestReply> answer(const venue::GuestPhone& phone, const Body& body, s64 now_ms);
 
     /// Reads the shared data again when it is old. The mutex must be locked.
     [[nodiscard]] Result<void> refresh(s64 now_ms);

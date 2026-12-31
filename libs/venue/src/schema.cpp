@@ -179,6 +179,66 @@ CREATE INDEX venue_message_state ON venue_message (night_id, state);
 CREATE INDEX venue_message_phone ON venue_message (phone_id, at_ms);
 )sql";
 
+// Version 5 has a foreign key only to the night, as version 2. The store removes the questions and the answers of a
+// round first.
+
+/// Version 5: the rounds, the questions and the answers of the quiz.
+constexpr std::string_view v5 = R"sql(
+{TABLE} venue_quiz_round (
+    id {ID},
+    night_id BIGINT NOT NULL,
+    place_number BIGINT NOT NULL,
+    title {TEXT}(200) DEFAULT '' NOT NULL,
+    faster_more INTEGER NOT NULL,
+    from_zero INTEGER NOT NULL,
+    FOREIGN KEY (night_id) REFERENCES venue_night (id) ON DELETE CASCADE
+){END};
+
+{TABLE} venue_quiz_question (
+    id {ID},
+    night_id BIGINT NOT NULL,
+    round_id BIGINT NOT NULL,
+    place_number BIGINT NOT NULL,
+    kind INTEGER NOT NULL,
+    question_text {TEXT}(200) NOT NULL,
+    choice_1 {TEXT}(200) DEFAULT '' NOT NULL,
+    choice_2 {TEXT}(200) DEFAULT '' NOT NULL,
+    choice_3 {TEXT}(200) DEFAULT '' NOT NULL,
+    choice_4 {TEXT}(200) DEFAULT '' NOT NULL,
+    right_choice INTEGER NOT NULL,
+    track_id BIGINT NOT NULL,
+    song_title {TEXT}(200) DEFAULT '' NOT NULL,
+    song_artist {TEXT}(200) DEFAULT '' NOT NULL,
+    from_ms BIGINT NOT NULL,
+    to_ms BIGINT NOT NULL,
+    answer_ms BIGINT NOT NULL,
+    state INTEGER NOT NULL,
+    opens_ms BIGINT NOT NULL,
+    closes_ms BIGINT NOT NULL,
+    FOREIGN KEY (night_id) REFERENCES venue_night (id) ON DELETE CASCADE
+){END};
+
+{TABLE} venue_quiz_answer (
+    id {ID},
+    night_id BIGINT NOT NULL,
+    question_id BIGINT NOT NULL,
+    phone_id BIGINT NOT NULL,
+    choice INTEGER NOT NULL,
+    at_ms BIGINT NOT NULL,
+    UNIQUE (question_id, phone_id),
+    FOREIGN KEY (night_id) REFERENCES venue_night (id) ON DELETE CASCADE
+){END};
+
+CREATE INDEX venue_quiz_question_round ON venue_quiz_question (round_id);
+)sql";
+
+/// The indexes of version 5. MySQL and Firebird make an index for each foreign key.
+constexpr std::string_view v5_indexes = R"sql(
+CREATE INDEX venue_quiz_round_night ON venue_quiz_round (night_id);
+CREATE INDEX venue_quiz_question_night ON venue_quiz_question (night_id);
+CREATE INDEX venue_quiz_answer_night ON venue_quiz_answer (night_id);
+)sql";
+
 }  // namespace
 
 /// Makes the steps one time, at the first use.
@@ -186,7 +246,8 @@ std::span<const db::Migration> schema_of(db::Backend backend) {
     static const db::PortableSchema schema{{1, "nights, blocks, moments and handovers", v1, v1_indexes},
                                            {2, "singers, songs and turns", v2, v2_indexes},
                                            {3, "series of nights", v3, v3_indexes},
-                                           {4, "phones and messages of guests", v4, {}}};
+                                           {4, "phones and messages of guests", v4, {}},
+                                           {5, "rounds, questions and answers of the quiz", v5, v5_indexes}};
     return schema.steps(backend);
 }
 

@@ -1,18 +1,28 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 The DeckCast authors
+#include <deckcast/venue/guest_store.hpp>
 #include <deckcast/venue/night_store.hpp>
+#include <deckcast/venue/quiz_source.hpp>
+#include <deckcast/venue/quiz_store.hpp>
 #include <deckcast/venue/singer_store.hpp>
 #include <deckcast/venue/song_source.hpp>
 
+#include "database_file.hpp"
 #include "pool_test_util.hpp"
+#include "quiz_test_util.hpp"
 
 #include <deckcast/base/types.hpp>
 
 #include <benchmark/benchmark.h>
 
+#include <algorithm>
+#include <cstdlib>
 #include <limits>
 #include <memory>
+#include <random>
+#include <string>
 #include <utility>
+#include <vector>
 
 namespace {
 
@@ -269,5 +279,99 @@ void BM_MakePool(benchmark::State& state) {
     }
 }
 BENCHMARK(BM_MakePool)->Arg(10'000)->Arg(100'000)->Unit(benchmark::kMillisecond);
+
+/// Measures one title question with four answers. The wrong answers come from the index of the similar songs.
+void BM_QuizQuestion(benchmark::State& state) {
+    const QuizSongs songs(dc::venue::test::quiz_songs(static_cast<dc::usize>(state.range(0))));
+    std::mt19937 random(1);
+    for (auto _ : state) {
+        benchmark::DoNotOptimize(
+            QuestionSource::of(QuizKind::title)->make(songs, random() % songs.songs().size(), 15'000, random));
+    }
+}
+BENCHMARK(BM_QuizQuestion)->Arg(10'000)->Arg(100'000)->Arg(1'000'000)->Unit(benchmark::kMicrosecond);
+
+/// Measures the search for the 12 most similar songs with a read of all the songs, to compare with BM_QuizQuestion.
+void BM_QuizReadAll(benchmark::State& state) {
+    const QuizSongs songs(dc::venue::test::quiz_songs(static_cast<dc::usize>(state.range(0))));
+    std::mt19937 random(1);
+    std::vector<std::pair<s64, const QuizSong*>> all(songs.songs().size());
+    for (auto _ : state) {
+        const QuizSong& song = songs.songs()[random() % songs.songs().size()];
+        std::ranges::transform(songs.songs(), all.begin(), [&](const QuizSong& other) {
+            const s64 years = std::abs(other.year - song.year);
+            return std::pair(other.genre == song.genre ? years : years + 1000, &other);
+        });
+        std::nth_element(all.begin(), all.begin() + 12, all.end());
+        benchmark::DoNotOptimize(all.data());
+    }
+}
+BENCHMARK(BM_QuizReadAll)->Arg(10'000)->Arg(100'000)->Arg(1'000'000)->Unit(benchmark::kMicrosecond);
+
+/// Measures a round of 10 questions of three kinds.
+void BM_QuizRound(benchmark::State& state) {
+    const QuizSongs songs(dc::venue::test::quiz_songs(static_cast<dc::usize>(state.range(0))));
+    dc::u32 seed = 0;
+    for (auto _ : state) {
+        benchmark::DoNotOptimize(make_questions(songs, {}, ++seed));
+    }
+}
+BENCHMARK(BM_QuizRound)->Arg(10'000)->Arg(1'000'000)->Unit(benchmark::kMicrosecond);
+
+/// Measures the answers of all the phones to one question in a file, as at a real night. The time is for one answer.
+void BM_QuizAnswers(benchmark::State& state) {
+    const dc::db::test::DatabaseFile file("venue_quiz_bench");
+    dc::db::Config config;
+    config.file = file.path();
+    const NightId night =
+        NightStore::open(config, "bench").value()->add_night({0, "Night", "Venue", 0, block_ms}).value();
+    auto guests = GuestStore::open(config, "bench").value();
+    auto store = QuizStore::open(config, "bench").value();
+    std::vector<PhoneId> phones;
+    for (s64 i = 0; i < state.range(0); ++i) {
+        phones.push_back(guests->visit(night, "key" + std::to_string(i)).value().id);
+    }
+    const std::vector<QuizQuestion> questions{dc::venue::test::quiz_question("Q")};
+    (void)store->add_round({0, night, 0, "Round"}, questions);
+    const QuizQuestionId question = store->plan(night).value().questions[0].id;
+    for (auto _ : state) {
+        state.PauseTiming();
+        (void)store->show_answer(night, question, 0);
+        (void)store->ask_again(night, question);
+        (void)store->ask(night, question, 0);
+        state.ResumeTiming();
+        for (const PhoneId phone : phones) {
+            benchmark::DoNotOptimize(store->answer(night, {question, phone, 1, 5}));
+        }
+    }
+    state.SetItemsProcessed(state.iterations() * state.range(0));
+}
+BENCHMARK(BM_QuizAnswers)->Arg(200)->Arg(1000)->Unit(benchmark::kMillisecond);
+
+/// Measures the table of the points after 30 questions.
+void BM_QuizTable(benchmark::State& state) {
+    QuizPlan plan;
+    plan.rounds.push_back({1, 1, 1, "Round"});
+    std::vector<QuizAnswer> answers;
+    std::vector<QuizPlayer> players;
+    for (s64 phone = 1; phone <= state.range(0); ++phone) {
+        players.push_back({phone, "Guest " + std::to_string(phone), false});
+    }
+    for (s64 i = 1; i <= 30; ++i) {
+        QuizQuestion q = dc::venue::test::quiz_question("Q");
+        q.id = i;
+        q.round = 1;
+        q.state = QuizState::shown;
+        q.opens_ms = i * 20'000;
+        plan.questions.push_back(q);
+        for (const QuizPlayer& player : players) {
+            answers.push_back({i, player.phone, (player.phone + i) % 4, q.opens_ms + player.phone * 7 % 10'000});
+        }
+    }
+    for (auto _ : state) {
+        benchmark::DoNotOptimize(quiz_table(plan, answers, players));
+    }
+}
+BENCHMARK(BM_QuizTable)->Arg(200)->Arg(1000)->Unit(benchmark::kMicrosecond);
 
 }  // namespace

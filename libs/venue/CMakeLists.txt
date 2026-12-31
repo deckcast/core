@@ -10,6 +10,10 @@ dc_add_library(venue
     src/night_series.cpp
     src/night_series_store.cpp
     src/night_store.cpp
+    src/quiz.cpp
+    src/quiz_host.cpp
+    src/quiz_source.cpp
+    src/quiz_store.cpp
     src/schema.cpp
     src/singer_player.cpp
     src/singer_store.cpp
@@ -31,6 +35,10 @@ dc_add_library(venue
     tests/night_series_store_test.cpp
     tests/night_series_test.cpp
     tests/night_store_test.cpp
+    tests/quiz_host_test.cpp
+    tests/quiz_source_test.cpp
+    tests/quiz_store_test.cpp
+    tests/quiz_test.cpp
     tests/singer_player_test.cpp
     tests/singer_store_test.cpp
     tests/singers_test.cpp
@@ -48,6 +56,6 @@ if(TARGET dc_venue_tests)
 endif()
 
 if(TARGET dc_venue_bench)
-  # The benchmarks use the synthetic songs of the tests.
-  target_include_directories(dc_venue_bench PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/tests)
+  # The benchmarks use the synthetic songs of the tests, and the database file of the dc_db tests.
+  target_include_directories(dc_venue_bench PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/tests ${PROJECT_SOURCE_DIR}/libs/db/tests)
 endif()

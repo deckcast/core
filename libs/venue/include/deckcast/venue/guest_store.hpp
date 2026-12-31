@@ -106,8 +106,8 @@ public:
     [[nodiscard]] Result<void> set_state(NightId night, GuestMessageId message, TextState state, s64 now_ms,
                                          std::optional<TextState> seen = {});
 
-    /// Removes the phones and the messages of a night, because the names and the texts are personal data. Call it some
-    /// time after the night.
+    /// Removes the phones, the messages and the quiz answers of a night, because the names and the texts are personal
+    /// data. Call it some time after the night.
     [[nodiscard]] Result<void> forget(NightId night);
 
 private:
