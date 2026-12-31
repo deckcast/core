@@ -9,6 +9,8 @@
 #include "le_bytes.hpp"
 #include "sector_grid.hpp"
 
+#include <deckcast/base/file_bytes.hpp>
+
 #include <algorithm>
 #include <array>
 #include <cstring>
@@ -459,7 +461,7 @@ Result<HfeDisk> decode_hfe(std::span<const u8> file) {
 
 /// Reads the whole file, decodes it and keeps the image in memory.
 Result<std::unique_ptr<BlockSource>> open_hfe_source(const std::filesystem::path& file) {
-    auto bytes = detail::read_file_bytes(file);
+    auto bytes = read_whole_file(file);
     if (!bytes.ok()) {
         return bytes.error();
     }

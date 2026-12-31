@@ -3,8 +3,9 @@
 
 #include "deckcast/fs/imd.hpp"
 
-#include "image_io.hpp"
 #include "sector_grid.hpp"
+
+#include <deckcast/base/file_bytes.hpp>
 
 #include <algorithm>
 #include <array>
@@ -146,7 +147,7 @@ Result<ImdDisk> decode_imd(std::span<const u8> file) {
 
 /// Reads the whole file, decodes it and keeps the image in memory.
 Result<std::unique_ptr<BlockSource>> open_imd_source(const std::filesystem::path& file) {
-    auto bytes = detail::read_file_bytes(file);
+    auto bytes = read_whole_file(file);
     if (!bytes.ok()) {
         return bytes.error();
     }

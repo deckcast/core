@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 The DeckCast authors
 
+#include <deckcast/base/file_bytes.hpp>
 #include <deckcast/base/path.hpp>
 #include <deckcast/fs/block_source.hpp>
 #include <deckcast/fs/pc98.hpp>
@@ -304,13 +305,13 @@ bool is_pc98_image_file(const std::filesystem::path& file) {
     if (lower_extension(file) == ".hdm") {
         return size == kHdmBytes;
     }
-    auto bytes = detail::read_file_bytes(file);
+    auto bytes = read_whole_file(file);
     return bytes.ok() && (is_d88(bytes.value()) || is_fdi(bytes.value()));
 }
 
 /// Decodes the file and keeps its sectors in memory.
 Result<std::unique_ptr<BlockSource>> open_pc98_source(const std::filesystem::path& file) {
-    auto bytes = detail::read_file_bytes(file);
+    auto bytes = read_whole_file(file);
     if (!bytes.ok()) {
         return bytes.error();
     }
