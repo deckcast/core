@@ -1,14 +1,15 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 The DeckCast authors
+#include <deckcast/net/datagram_socket.hpp>
 #include <deckcast/net/local_service.hpp>
 
 #include <gtest/gtest.h>
 
 #include <algorithm>
+#include <array>
 #include <chrono>
 #include <string>
 
-#include "datagram_socket.hpp"
 #include "service_records.hpp"
 
 namespace dc::net {
@@ -108,10 +109,10 @@ TEST(LocalService, Addresses) {
 
 /// The interface answers only its own network.
 TEST(LocalService, Networks) {
-    const detail::LocalInterface card{address, 0xFFFFFF00};
+    const LocalInterface card{address, 0xFFFFFF00};
     EXPECT_TRUE(card.reaches(0xC0A801FE));
     EXPECT_FALSE(card.reaches(0xC0A80201));
-    EXPECT_EQ(detail::local_interfaces(true).at(0).address >> 24U, 127U);
+    EXPECT_EQ(local_interfaces(true).at(0).address >> 24U, 127U);
 }
 
 /// Two programs on one computer are both found through the real sockets, and a program that ended is not found.
@@ -149,11 +150,39 @@ TEST(LocalService, StopAndMistakes) {
 /// The address of this computer is one of its interfaces, or empty with no network.
 TEST(LocalAddress, IsAnInterface) {
     const std::string own = local_address();
-    const auto cards = detail::local_interfaces(false);
+    const auto cards = local_interfaces(false);
     EXPECT_EQ(own.empty(), cards.empty());
-    EXPECT_TRUE(own.empty() || std::ranges::any_of(cards, [&own](const detail::LocalInterface& card) {
-                    return detail::ipv4_text(card.address) == own;
+    EXPECT_TRUE(own.empty() || std::ranges::any_of(cards, [&own](const LocalInterface& card) {
+                    return ipv4_text(card.address) == own;
                 }));
+}
+
+/// Addresses are read and written, and text that is not an address gives no value.
+TEST(DatagramSocket, Addresses) {
+    EXPECT_EQ(parse_ipv4("192.168.1.20"), address);
+    EXPECT_EQ(parse_ipv4(ipv4_text(0xFFFFFFFF)), 0xFFFFFFFFU);
+    for (const char* wrong :
+         {"", "192.168.1", "192.168.1.256", "192.168.01.20", "192.168.1.20 ", "a.b.c.d", "1.2.3.4.5"}) {
+        EXPECT_FALSE(parse_ipv4(wrong).has_value()) << wrong;
+    }
+    EXPECT_EQ((LocalInterface{address, 0xFFFFFF00}.broadcast()), 0xC0A801FFU);
+}
+
+/// A socket with a port of its own gets a message, and knows who sent it.
+TEST(DatagramSocket, OpenPort) {
+    const auto to = DatagramSocket::open_port(0);
+    const auto from = DatagramSocket::open_port(0);
+    ASSERT_TRUE(to.ok()) << to.error().message;
+    ASSERT_TRUE(from.ok()) << from.error().message;
+    ASSERT_NE(to.value().port(), 0);
+    const std::array<u8, 3> data{1, 2, 3};
+    ASSERT_TRUE(from.value().send({0x7F000001, to.value().port()}, data));
+    DatagramSocket::wait({&to.value(), 1}, milliseconds(2000));
+    std::array<u8, 16> buffer{};
+    Endpoint sender;
+    const auto got = to.value().receive(buffer, sender);
+    EXPECT_TRUE(std::ranges::equal(got, data));
+    EXPECT_EQ(sender.port, from.value().port());
 }
 
 }  // namespace

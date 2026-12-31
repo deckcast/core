@@ -6,13 +6,7 @@
 #include <deckcast/control/device.hpp>
 #include <deckcast/control/midi.hpp>
 
-#ifndef NOMINMAX
-#define NOMINMAX
-#endif
-#ifndef WIN32_LEAN_AND_MEAN
-#define WIN32_LEAN_AND_MEAN
-#endif
-#include <windows.h>
+#include "win_util.hpp"
 // mmsystem.h needs the types of windows.h.
 #include <mmsystem.h>
 
@@ -25,19 +19,10 @@ namespace dc::control {
 
 namespace {
 
+using detail::utf8;
+
 /// The size of each buffer for system exclusive input.
 constexpr DWORD sysex_buffer_bytes = 4096;
-
-/// Gives a UTF-8 string from a UTF-16 string of the API.
-std::string utf8(const wchar_t* text) {
-    const int size = ::WideCharToMultiByte(CP_UTF8, 0, text, -1, nullptr, 0, nullptr, nullptr);
-    if (size <= 1) {
-        return {};
-    }
-    std::string out(static_cast<usize>(size - 1), '\0');
-    ::WideCharToMultiByte(CP_UTF8, 0, text, -1, out.data(), size, nullptr, nullptr);
-    return out;
-}
 
 /// Gives the number of bytes of a short message from its status byte.
 usize short_size(u8 status) noexcept {

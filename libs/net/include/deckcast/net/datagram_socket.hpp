@@ -3,18 +3,21 @@
 #pragma once
 
 /// @file
-/// A UDP socket for one network interface and one multicast group, and the list of the network interfaces.
+/// A UDP socket for one network interface, for one multicast group or for one port, and the list of the network
+/// interfaces.
 
 #include <deckcast/base/result.hpp>
 #include <deckcast/base/types.hpp>
 
 #include <chrono>
 #include <cstdint>
+#include <optional>
 #include <span>
 #include <string>
+#include <string_view>
 #include <vector>
 
-namespace dc::net::detail {
+namespace dc::net {
 
 /// An IPv4 address of this computer. All the addresses have their first byte in the highest bits.
 struct LocalInterface {
@@ -23,6 +26,8 @@ struct LocalInterface {
 
     /// Tells if an address is in the network of this interface.
     [[nodiscard]] bool reaches(u32 other) const noexcept { return (other & mask) == (address & mask); }
+    /// Gives the address that reaches all the computers of this network.
+    [[nodiscard]] u32 broadcast() const noexcept { return address | ~mask; }
     /// Compares both members.
     [[nodiscard]] bool operator==(const LocalInterface&) const = default;
 };
@@ -36,6 +41,9 @@ struct LocalInterface {
 
 /// Writes an address, for example "192.168.1.20".
 [[nodiscard]] std::string ipv4_text(u32 address);
+
+/// Reads an address, for example "192.168.1.20". Gives no value for a different text.
+[[nodiscard]] std::optional<u32> parse_ipv4(std::string_view text) noexcept;
 
 /// The sender or the receiver of a message.
 struct Endpoint {
@@ -51,6 +59,10 @@ public:
 
     /// Opens a socket that also receives the messages for a group on its port. More than one program can use the port.
     [[nodiscard]] static Result<DatagramSocket> open_group(const LocalInterface& card, const Endpoint& group);
+
+    /// Opens a socket for a port on all the interfaces. It can also send to LocalInterface::broadcast(). More than one
+    /// program can use the port. Port 0 takes a free port.
+    [[nodiscard]] static Result<DatagramSocket> open_port(u16 port);
 
     /// Closes the socket.
     ~DatagramSocket();
@@ -68,7 +80,10 @@ public:
     /// is there.
     [[nodiscard]] std::span<const u8> receive(std::span<u8> buffer, Endpoint& from) const;
 
-    /// Gives the interface.
+    /// Gives the port of this computer that the socket uses, or 0 after a failure.
+    [[nodiscard]] u16 port() const noexcept;
+
+    /// Gives the interface. After open_port(), its members are 0.
     [[nodiscard]] const LocalInterface& card() const noexcept { return card_; }
 
     /// Waits until one of the sockets has a message, or until the time is over.
@@ -90,4 +105,4 @@ private:
     LocalInterface card_;
 };
 
-}  // namespace dc::net::detail
+}  // namespace dc::net

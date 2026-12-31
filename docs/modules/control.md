@@ -2,7 +2,7 @@
 
 `dc_control` is layer 3 of core. It connects MIDI controllers and USB HID controllers to the actions of an application: MIDI 1.0 messages, HID reports, mapping presets, the mapper, MIDI learn and the lights of a controller. It also finds the MIDI and HID devices of the system and connects them. It uses `dc_base`, nlohmann/json and pugixml. On macOS it uses Core MIDI and IOKit, and on Windows the multimedia API (winmm) and the HID API (hid and setupapi). On Linux it uses the raw MIDI and hidraw device files of the kernel and needs no library.
 
-It also follows and sends MIDI clock, and reads MIDI time code.
+It also follows and sends MIDI clock, and reads MIDI time code. It sends light values to lamps with DMX512, through a USB interface or through Art-Net on the network. Art-Net needs `dc_net`. Without `dc_net`, all the other parts work.
 
 ## Contents
 
@@ -17,6 +17,10 @@ It also follows and sends MIDI clock, and reads MIDI time code.
 | `deckcast/control/hid.hpp` | `HidDeviceInfo`, `HidReport`, `HidReceiver`, `HidConnection`, `HidBackend`, `make_system_hid_backend`, `hid_device_name`, `HidDescriptorInfo`, `parse_hid_descriptor`, `hid_field`, `hid_signed` and `set_hid_field` |
 | `deckcast/control/serato_import.hpp` | `SeratoImportOptions`, `SeratoImport`, `SeratoFileImport`, `import_serato_xml`, `import_serato_file` and `import_serato_folder` |
 | `deckcast/control/rekordbox_import.hpp` | `RekordboxImportOptions`, `RekordboxImport`, `RekordboxFileImport`, `import_rekordbox_csv`, `import_rekordbox_file` and `import_rekordbox_folder` |
+| `deckcast/control/dmx.hpp` | `dmx_channels`, `DmxFrame`, `LightDevices`, `LightPort`, `LightOutputOptions`, `LightState`, `LightStatus` and `LightOutput` |
+| `deckcast/control/usb_dmx.hpp` | `make_usb_dmx_port`, and the messages of the USB interface: `UsbDmxLabel`, `UsbDmxMessage`, `write_usb_dmx`, `write_usb_dmx_frame` and `UsbDmxReader` |
+| `deckcast/control/art_net.hpp` | `ArtNetOptions`, `make_art_net_port`, and the messages of Art-Net: `ArtDmxMessage`, `write_art_dmx`, `art_poll`, `ArtNode` and `read_art_poll_reply` |
+| `deckcast/control/serial.hpp` | `UsbIds`, `parse_hardware_id`, `SerialPortInfo`, `SerialConnection`, `SerialBackend` and `make_system_serial_backend` |
 | `deckcast/control/hub.hpp` | `HubEvent`, `HubDevice`, `HubChange`, `HubLearned`, `HubOptions` and `ControllerHub` |
 
 ## MIDI messages
@@ -357,6 +361,49 @@ MIDI clock has 24 pulses (F8) for each quarter note. Start (FA), continue (FB) a
 
 `time_code_seconds()` gives the time of a position. For 29.97 drop frame, it removes frames 0 and 1 of each minute that is not a multiple of 10.
 
+## Light output
+
+`LightOutput` sends light values to lamps. DMX512 has universes with 512 channels each, and a `DmxFrame` has the values of one universe. A `LightPort` is the way to the lamps. There are two ports: a USB interface and Art-Net.
+
+```cpp
+dc::control::LightOutput lights(dc::control::make_usb_dmx_port());
+lights.start();
+dc::control::DmxFrame frame{};
+frame[0] = 255;  // DMX channel 1.
+lights.set_frame(0, frame);
+```
+
+- **Times.** A thread sends a change immediately, but not more than 40 frames each second. It sends a frame with no change again after 800 ms. The program can thus set the same frame as often as it wants.
+- **Blackout.** `set_blackout()` sends the dark frames, which are 0 at first. Set the dark frame for moving heads, or they turn to position 0 in the dark. The changes during a blackout are kept.
+- **Reconnect.** After a failure the output closes the port and tries again each 2 seconds. `status()` gives the state, the devices, and a message for the user.
+- **One program at a time.** `stop()` closes the port and sends nothing. The lamps keep their light until the next program starts its output.
+
+### USB interface
+
+`make_usb_dmx_port()` uses interfaces with the messages of the ENTTEC DMX USB Pro. Other products use the same messages. The interface is a serial port and sends one universe.
+
+The search uses only ports with the USB IDs 0403:6001, which many other devices also have. Thus the port asks for the parameters of the interface, and a device that does not answer is not used. The search asks such a device only one time while it is connected. For an interface with a different USB chip, give the path of its serial port.
+
+Interfaces with no processor, for example the ENTTEC Open DMX USB, do not answer and are not supported.
+
+| System | Serial ports | Path |
+| --- | --- | --- |
+| Linux | The `ttyUSB` and `ttyACM` files. The names come from `/sys/class/tty`. The user must be in the group of the serial ports (`dialout` or `uucp`) | `/dev/ttyUSB0` |
+| macOS | The callout files that IOKit gives | `/dev/cu.` and a name |
+| Windows | The COM ports that SetupAPI gives | `COM3` |
+| Other | None: the functions give `unsupported` | |
+
+### Art-Net
+
+`make_art_net_port()` sends UDP messages to port 6454. Each frame after the first one uses the next universe number.
+
+- **Search.** With no address, the port asks each network of the computer every 2.7 seconds. It sends a universe only to the nodes that use it. A node that does not answer for 8.4 seconds is gone.
+- **Address.** With an address, the port always sends to this node. Use this for a node that does not answer.
+- **Universe.** The first universe is 0 at first, because many nodes have this value when they are new. The Art-Net specification does not recommend 0. When a node uses a different universe, `status()` tells its number.
+- **Limits.** The port does not answer the questions of other controllers, because the answer needs a product code from Artistic Licence. It does not use sACN (E1.31), RDM or ArtSync.
+
+Art-Net™ Designed by and Copyright Artistic Licence. The user guide of a program that uses Art-Net must have this line.
+
 ## Tests
 
 The MIDI tests read channel messages, running status, real-time bytes in other messages, system common messages, bytes with no status and system exclusive data. They encode messages of each type and read them back.
@@ -379,10 +426,12 @@ On Linux, the hidraw tests use a folder of their own in place of `/sys/class/hid
 
 The hub tests use a back end in memory. They check the choice of the preset, the paired output, the system ports, messages in two parts, the lights, a removed device, a busy device, a failed device that opens again with its lights, MIDI learn, a new preset and the event limit. The device tests check the device names and the pairs of ports.
 
-On Linux, the raw MIDI tests use folders of their own in place of `/dev/snd` and `/proc/asound`. They check the list of ports, the names and the directions. A FIFO stands in for a device file: bytes that the output writes come to the input, and the input stops when the writer closes. CI builds the macOS and Windows back ends, MIDI and HID, but it has no devices to test them with.
+On Linux, the raw MIDI tests use folders of their own in place of `/dev/snd` and `/proc/asound`. They check the list of ports, the names and the directions. A FIFO stands in for a device file: bytes that the output writes come to the input, and the input stops when the writer closes. CI builds the macOS and Windows back ends (MIDI, HID and serial ports), but it has no devices to test them with.
+
+The light output tests use a light port in memory and give the times to `step()`. They check the frame times, the blackout, the reconnect, a device that comes later, the stop, and the thread with fast changes. The USB interface tests check the bytes of the messages, a reader that gets one byte at a time with noise, and the search. The Art-Net tests check the bytes of the messages. They use a node inside the computer for the search, a node that goes away, a different universe and a fixed address. On Linux, a pseudo-terminal stands in for the USB interface.
 
 ## Benchmarks
 
-`dc_control_bench` measures the parse and the mapping of 1000 messages of a controller with 4 decks and 196 bindings (`BM_MapMessages`), and the light messages of 4 decks (`BM_Feedback`).
+`dc_control_bench` measures the parse and the mapping of 1000 messages of a controller with 4 decks and 196 bindings (`BM_MapMessages`), the light messages of 4 decks (`BM_Feedback`), one frame of the light output (`BM_LightFrame`), and the messages of a frame for Art-Net and for the USB interface (`BM_LightMessages`).
 
-Results on the development container (GCC, Release): about 5 million messages each second, and 1.2 µs for the lights of 4 decks.
+Results on the development container (GCC, Release): about 5 million messages each second, and 1.2 µs for the lights of 4 decks. A light frame of 4 universes needs 0.12 µs, and the messages of one universe need 0.02 µs. The output sends at most 40 frames each second.

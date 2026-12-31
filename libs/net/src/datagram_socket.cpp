@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 The DeckCast authors
-#include "datagram_socket.hpp"
+#include <deckcast/net/datagram_socket.hpp>
 
 #include "native_socket.hpp"
 
@@ -12,10 +12,14 @@
 #endif
 
 #include <algorithm>
+#include <charconv>
+#include <system_error>
 #include <thread>
 #include <utility>
 
-namespace dc::net::detail {
+namespace dc::net {
+
+using namespace detail;  // The sockets of the system: Native, set_blocking() and socket_error().
 
 namespace {
 
@@ -38,6 +42,15 @@ template <class Value>
 bool set_option(Native s, int level, int name, const Value& value) {
     return setsockopt(s, level, name, reinterpret_cast<const char*>(&value), static_cast<AddressSize>(sizeof value)) ==
            0;
+}
+
+/// Lets more than one program use the port of a socket. macOS needs a second option for this, and all the programs of a
+/// port must use the same one.
+void share_port(Native s) {
+    (void)set_option(s, SOL_SOCKET, SO_REUSEADDR, int{1});
+#if defined(__APPLE__)
+    (void)set_option(s, SOL_SOCKET, SO_REUSEPORT, int{1});
+#endif
 }
 
 }  // namespace
@@ -124,6 +137,27 @@ std::string ipv4_text(u32 address) {
     return out;
 }
 
+/// Reads four numbers with no other characters. A number with a zero at the start is not clear, because some programs
+/// read it as an octal number.
+std::optional<u32> parse_ipv4(std::string_view text) noexcept {
+    u32 out = 0;
+    const char* at = text.data();
+    const char* const end = at + text.size();
+    for (int part = 0; part < 4; ++part) {
+        if (part > 0 && (at == end || *at++ != '.')) {
+            return std::nullopt;
+        }
+        u8 value = 0;
+        const auto [next, error] = std::from_chars(at, end, value);
+        if (error != std::errc{} || (next - at > 1 && *at == '0')) {
+            return std::nullopt;
+        }
+        out = (out << 8U) | value;
+        at = next;
+    }
+    return at == end ? std::optional(out) : std::nullopt;
+}
+
 /// Closes the socket.
 DatagramSocket::~DatagramSocket() {
     if (handle_ != invalid) {
@@ -196,11 +230,7 @@ Result<DatagramSocket> DatagramSocket::open_group(const LocalInterface& card, co
         return socket;
     }
     const Native s = native(socket.value().handle_);
-    (void)set_option(s, SOL_SOCKET, SO_REUSEADDR, int{1});
-#if defined(__APPLE__)
-    // The service of macOS that has the port uses this option, and all the programs of a port must use the same one.
-    (void)set_option(s, SOL_SOCKET, SO_REUSEPORT, int{1});
-#endif
+    share_port(s);
 #if defined(__linux__)
     // Without this, Linux gives the socket the messages of the groups that other sockets joined on other interfaces.
     (void)set_option(s, IPPROTO_IP, IP_MULTICAST_ALL, int{0});
@@ -215,6 +245,32 @@ Result<DatagramSocket> DatagramSocket::open_group(const LocalInterface& card, co
         return socket_error("Could not join the multicast group on " + ipv4_text(card.address));
     }
     return socket;
+}
+
+/// Shares the port, because a different program of the same protocol can use it too.
+Result<DatagramSocket> DatagramSocket::open_port(u16 port) {
+    auto socket = make({});
+    if (!socket.ok()) {
+        return socket;
+    }
+    const Native s = native(socket.value().handle_);
+    if (!set_option(s, SOL_SOCKET, SO_BROADCAST, int{1})) {
+        return socket_error("Could not use broadcast messages");
+    }
+    if (port != 0) {
+        share_port(s);
+    }
+    if (const auto bound = socket.value().bind_to({0, port}); !bound) {
+        return bound.error();
+    }
+    return socket;
+}
+
+/// Asks the system, because it selects a free port.
+u16 DatagramSocket::port() const noexcept {
+    sockaddr_in own{};
+    auto size = static_cast<AddressSize>(sizeof own);
+    return ::getsockname(native(handle_), reinterpret_cast<sockaddr*>(&own), &size) == 0 ? ntohs(own.sin_port) : 0;
 }
 
 /// A message goes out complete or not at all.
@@ -275,4 +331,4 @@ void DatagramSocket::wait(std::span<const DatagramSocket> sockets, std::chrono::
 #endif
 }
 
-}  // namespace dc::net::detail
+}  // namespace dc::net

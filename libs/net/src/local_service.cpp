@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 The DeckCast authors
+#include <deckcast/net/datagram_socket.hpp>
 #include <deckcast/net/local_service.hpp>
 
 #include <deckcast/base/log.hpp>
@@ -9,7 +10,6 @@
 #include <thread>
 #include <utility>
 
-#include "datagram_socket.hpp"
 #include "dns_message.hpp"
 #include "service_records.hpp"
 
@@ -17,8 +17,6 @@ namespace dc::net {
 
 namespace {
 
-using detail::DatagramSocket;
-using detail::Endpoint;
 using std::chrono::milliseconds;
 using Clock = std::chrono::steady_clock;
 
@@ -94,7 +92,7 @@ private:
 
     /// Opens a socket for each new interface, and closes the sockets of the interfaces that are gone.
     void update_cards() {
-        const auto cards = detail::local_interfaces(loopback_);
+        const auto cards = local_interfaces(loopback_);
         for (usize i = sockets_.size(); i-- > 0;) {
             if (std::ranges::find(cards, sockets_[i].card()) == cards.end()) {
                 sockets_.erase(sockets_.begin() + static_cast<ssize>(i));
@@ -102,7 +100,7 @@ private:
             }
         }
         std::string error;
-        for (const detail::LocalInterface& card : cards) {
+        for (const LocalInterface& card : cards) {
             if (std::ranges::find(sockets_, card, &DatagramSocket::card) != sockets_.end()) {
                 continue;
             }
@@ -187,7 +185,7 @@ std::vector<LocalService> find_local_services(std::string_view type, millisecond
         return {};
     }
     std::vector<DatagramSocket> sockets;
-    for (const detail::LocalInterface& card : detail::local_interfaces(network.loopback)) {
+    for (const LocalInterface& card : local_interfaces(network.loopback)) {
         if (auto socket = DatagramSocket::open(card)) {
             sockets.push_back(std::move(socket).value());
         }
@@ -212,11 +210,11 @@ std::vector<LocalService> find_local_services(std::string_view type, millisecond
 
 /// A network with no way to the internet still has the addresses of its interfaces.
 std::string local_address() {
-    if (const u32 address = detail::outgoing_address(); address != 0 && (address >> 24U) != 127) {
-        return detail::ipv4_text(address);
+    if (const u32 address = outgoing_address(); address != 0 && (address >> 24U) != 127) {
+        return ipv4_text(address);
     }
-    const auto cards = detail::local_interfaces(false);
-    return cards.empty() ? std::string() : detail::ipv4_text(cards.front().address);
+    const auto cards = local_interfaces(false);
+    return cards.empty() ? std::string() : ipv4_text(cards.front().address);
 }
 
 }  // namespace dc::net

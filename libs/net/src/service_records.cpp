@@ -2,10 +2,10 @@
 // Copyright (C) 2026 The DeckCast authors
 #include "service_records.hpp"
 
+#include <deckcast/net/datagram_socket.hpp>
+
 #include <algorithm>
 #include <utility>
-
-#include "datagram_socket.hpp"
 
 namespace dc::net::detail {
 
