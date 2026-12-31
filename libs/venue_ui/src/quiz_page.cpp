@@ -77,7 +77,8 @@ public:
         : text_(form.add_text("Question", question.text, "Which band has two guitar players?")) {
         std::vector<std::string> choices = question.choices;
         if (static_cast<usize>(question.right) < choices.size()) {
-            std::rotate(choices.begin(), choices.begin() + question.right, choices.begin() + question.right + 1);
+            const auto right = choices.begin() + static_cast<ssize>(question.right);
+            std::rotate(choices.begin(), right, right + 1);
         }
         choices.resize(venue::max_choices);
         for (usize i = 0; i < venue::max_choices; ++i) {
