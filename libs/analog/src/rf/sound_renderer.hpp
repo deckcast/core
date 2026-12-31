@@ -22,7 +22,7 @@ public:
     /// Makes a renderer.
     /// @param standard    The numbers of the system.
     /// @param video_rate  The samples of the video in a second.
-    SoundRenderer(const DiscStandard& standard, f64 video_rate);
+    SoundRenderer(const RfStandard& standard, f64 video_rate);
 
     /// Adds the sound of the next chunk.
     void push(const RfChunk& chunk);

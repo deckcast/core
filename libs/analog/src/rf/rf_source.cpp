@@ -206,8 +206,8 @@ bool is_rf_file(const std::filesystem::path& file) {
 
 /// Selects the reader from the extension.
 Result<std::unique_ptr<RfSource>> open_rf_source(const std::filesystem::path& file, f64 sample_rate) {
-    if (sample_rate != 0.0 && !(sample_rate >= 20.0e6 && sample_rate <= 200.0e6)) {
-        return fail(ErrorCode::invalid_argument, "The sample rate of a capture must be from 20 MHz to 200 MHz");
+    if (sample_rate != 0.0 && !(sample_rate >= 16.0e6 && sample_rate <= 200.0e6)) {
+        return fail(ErrorCode::invalid_argument, "The sample rate of a capture must be from 16 MHz to 200 MHz");
     }
     if (const SampleForm* form = form_of(file)) {
         return PlainSource::open(file, *form, sample_rate == 0.0 ? kUsualRfRate : sample_rate);

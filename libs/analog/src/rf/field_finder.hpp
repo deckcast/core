@@ -3,7 +3,7 @@
 #pragma once
 
 /// @file
-/// The second stage of the decode of a LaserDisc: it finds the synchronisation pulses, the fields and the lines. This
+/// The second stage of the decode: it finds the synchronisation pulses, the fields and the lines. This
 /// stage goes through the capture from the start to the end on one thread. It has little work.
 
 #include <deckcast/base/types.hpp>
@@ -47,7 +47,7 @@ public:
     /// Makes a finder.
     /// @param standard    The numbers of the system.
     /// @param video_rate  The samples of the video in a second.
-    FieldFinder(const DiscStandard& standard, f64 video_rate);
+    FieldFinder(const RfStandard& standard, f64 video_rate);
 
     /// Adds the next chunk and gives the fields that are complete now.
     void push(const RfChunk& chunk, std::vector<FieldPlan>& out);
@@ -57,6 +57,9 @@ public:
 
     /// Gives the first video sample that a later field can use. The samples before it are not necessary any more.
     [[nodiscard]] f64 oldest() const noexcept;
+
+    /// Gives the difference between the level of the pulses and the correct level. It is 0 for a disc.
+    [[nodiscard]] f64 level_error() const noexcept { return threshold_ + pulse_depth_ / 2.0; }
 
     /// Gives the length of a line now.
     [[nodiscard]] f64 line_length() const noexcept { return line_; }
@@ -74,6 +77,8 @@ private:
         bool first{true};
     };
 
+    /// Measures the level of the pulses of a tape and moves the threshold.
+    void follow_level(const RfChunk& chunk);
     /// Adds the pulses of a chunk to pulses_.
     void find_pulses(const RfChunk& chunk);
     /// Gives the fields for which the pulses up to end_ are sufficient.
@@ -82,6 +87,13 @@ private:
     [[nodiscard]] bool examine_vertical(usize index, Vertical& out) const;
     /// Finds the lines of a field.
     [[nodiscard]] FieldPlan track_lines(const Vertical& vertical, bool found);
+    /// Finds the line pulse near a place after the heads of a tape changed. It gives false when there is none.
+    /// @param expected  The expected place. It gets the place of the pulse.
+    [[nodiscard]] bool find_jump(f64& expected) const;
+    /// Tells if a pulse has the width of a line pulse.
+    [[nodiscard]] bool is_line(const Pulse& pulse) const noexcept;
+    /// Tells if a pulse can be the start of the vertical pulses.
+    [[nodiscard]] bool starts_vertical(const Pulse& pulse) const noexcept;
     /// Tells if a pulse has the width of a long pulse.
     [[nodiscard]] bool is_broad(const Pulse& pulse) const noexcept;
     /// Gives the index of the first pulse at or after a time.
@@ -90,7 +102,11 @@ private:
     FieldShape shape_;
     f64 rate_;
     f64 nominal_line_;
+    bool tape_;
+    f64 pulse_depth_;  // The size of a correct pulse.
     f64 threshold_;
+    std::vector<f32> levels_;  // Some samples of the chunk.
+    bool has_level_{false};
     f64 line_;  // The length of a line now.
     std::deque<Pulse> pulses_;
     f64 end_{0.0};          // The end of the signal so far.

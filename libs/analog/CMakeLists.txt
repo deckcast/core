@@ -20,7 +20,9 @@ dc_add_library(analog
     src/rf/rf_decode.cpp
     src/rf/rf_demodulator.cpp
     src/rf/rf_source.cpp
+    src/rf/rf_standard.cpp
     src/rf/sound_renderer.cpp
+    src/rf/tape_colour.cpp
     src/rf/tbc_writer.cpp
     src/sound.cpp
   DEPS

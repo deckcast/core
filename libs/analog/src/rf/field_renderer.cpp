@@ -10,6 +10,7 @@
 #include <numbers>
 
 #include "kernels.hpp"
+#include "tape_colour.hpp"
 
 namespace dc::analog::detail {
 
@@ -76,64 +77,72 @@ f64 median(std::vector<f64>& values) {
     return *middle;
 }
 
-/// The layout of NTSC: 910 samples in a line.
-constexpr TbcLayout kNtsc{910, 315.0e6 / 88.0, 74, 110, 134, 894, 240.0 * 64.0, 282.0 * 64.0, 800.0 * 64.0, 0.2};
-/// The layout of PAL: 1135 samples in a line.
-constexpr TbcLayout kPal{1135, 4433618.75, 98, 138, 185, 1107, 256.0 * 64.0, 256.0 * 64.0, 844.0 * 64.0, 3.0 / 14.0};
+/// The renderer for a LaserDisc.
+class DiscRenderer final : public FieldRenderer {
+public:
+    /// Keeps the numbers.
+    DiscRenderer(const RfStandard& standard, f64 video_rate) : FieldRenderer(standard, video_rate) {}
 
-}  // namespace
-
-/// Gives the layout of a system.
-const TbcLayout& TbcLayout::of(VideoSystem system) noexcept {
-    return system == VideoSystem::pal ? kPal : kNtsc;
-}
-
-/// Keeps the numbers.
-FieldRenderer::FieldRenderer(const DiscStandard& standard, f64 video_rate)
-    : standard_(standard),
-      layout_(TbcLayout::of(standard.system)),
-      shape_(FieldShape::of(standard.system)),
-      rate_(video_rate),
-      row_(layout_.width) {}
-
-/// Copies the video of the field, corrects the lines, and makes the rows.
-void FieldRenderer::run(const FieldPlan& plan, const ChunkWindow& window, RenderedField& out) {
-    const f64 line = rate_ / standard_.line_rate;
-    out.first = plan.first;
-    out.found = plan.found;
-    out.good_lines = plan.good_lines;
-    out.lines = plan.lines;
-    out.place = static_cast<u64>(std::max(0.0, plan.lines.front())) * BlockShape::video_step;
-    origin_ = static_cast<s64>(std::floor(plan.lines.front() - line));
-    signal_.resize(static_cast<usize>(plan.lines.back() - plan.lines.front() + 3.0 * line));
-    window.copy([](const RfChunk& chunk) -> const std::vector<f32>& { return chunk.video; }, BlockShape::video_step,
-                origin_, signal_);
-    lock_to_burst(out);
-    const f32 blanking = measure_blanking(out, out.noise);
-
-    const auto scale = static_cast<f32>(layout_.white - layout_.blanking);
-    const f32 bias = static_cast<f32>(layout_.blanking) - blanking * scale + 0.5F;
-    const u32 rows = shape_.rows(plan.first);
-    out.samples.assign(usize{shape_.stored_rows} * layout_.width, static_cast<u16>(layout_.blanking));
-    for (u32 row = 0; row < rows; ++row) {
-        resample_row(out, row);
-        u16* to = out.samples.data() + usize{row} * layout_.width;
-        for (usize i = 0; i < row_.size(); ++i) {
-            to[i] = static_cast<u16>(static_cast<s32>(std::clamp(row_[i] * scale + bias, 0.0F, 65535.0F)));
-        }
+protected:
+    /// See FieldRenderer::correct_lines(). It measures the burst of each line and corrects the line with its phase.
+    void correct_lines(RenderedField& out) override;
+    /// See FieldRenderer::measure_levels(). The scale of a disc is correct.
+    [[nodiscard]] Levels measure_levels(RenderedField& out) const override {
+        // The front porch before each line pulse: from 1.3 µs to 0.4 µs before the line starts.
+        const f64 blanking = measure_part(out, -1.3e-6, 0.9e-6, out.noise);
+        return {static_cast<f32>(std::clamp(blanking, -0.1, 0.1)), 1.0F};
+    }
+    /// See FieldRenderer::finish(). A disc has nothing more.
+    void finish(const ChunkWindow& /*window*/, RenderedField& out) override { out.colour.clear(); }
+    /// See FieldRenderer::examine_row(). It reads the codes.
+    void examine_row(u32 row, RenderedField& out) const override {
         if (row >= kFirstCodeRow && row < kFirstCodeRow + out.codes.size()) {
-            for (f32& level : row_) {
-                level -= blanking;
-            }
             out.codes[row - kFirstCodeRow] = read_biphase_code(row_, layout_.subcarrier * 4.0);
         }
     }
-    add_dropouts(window, out);
-}
+};
+
+/// The renderer for a tape. The luma has no burst, so the lines stay at their pulses.
+class TapeRenderer final : public FieldRenderer {
+public:
+    /// Makes the stage for the colour.
+    TapeRenderer(const RfStandard& standard, f64 video_rate) : FieldRenderer(standard, video_rate), colour_(standard) {}
+
+protected:
+    /// See FieldRenderer::correct_lines(). It changes nothing.
+    void correct_lines(RenderedField& /*out*/) override {}
+    /// See FieldRenderer::measure_levels(). Each recorder has a small error of its carrier and of its deviation.
+    [[nodiscard]] Levels measure_levels(RenderedField& out) const override {
+        f64 ignored = 0.0;
+        const f64 blanking = measure_part(out, 6.2e-6, 2.2e-6, out.noise);
+        const f64 pulse = measure_part(out, 1.2e-6, 2.2e-6, ignored);
+        const f64 gain = -standard_.sync / std::max(blanking - pulse, 0.01);
+        return {static_cast<f32>(blanking), static_cast<f32>(std::clamp(gain, kGainMin, kGainMax))};
+    }
+    /// See FieldRenderer::finish(). It makes the colour.
+    void finish(const ChunkWindow& window, RenderedField& out) override { colour_.run(window, out); }
+    /// See FieldRenderer::examine_row(). A tape has no codes.
+    void examine_row(u32 /*row*/, RenderedField& /*out*/) const override {}
+
+private:
+    /// The limits of the correction of the range.
+    static constexpr f64 kGainMin = 0.7;
+    static constexpr f64 kGainMax = 1.5;
+
+    TapeColour colour_;
+};
+
+/// The layout of NTSC: 910 samples in a line.
+constexpr TbcLayout kNtsc{910, 315.0e6 / 88.0, 74, 110, 134, 894, 240.0 * 64.0, 282.0 * 64.0, 800.0 * 64.0, 0.2};
+/// The layout of PAL-M: 909 samples in a line.
+constexpr TbcLayout kPalM{909, 227.25 * 4.5e6 / 286.0, 83,           115,          134,
+                          894, 240.0 * 64.0,           282.0 * 64.0, 800.0 * 64.0, 0.2};
+/// The layout of PAL: 1135 samples in a line.
+constexpr TbcLayout kPal{1135, 4433618.75, 98, 138, 185, 1107, 256.0 * 64.0, 256.0 * 64.0, 844.0 * 64.0, 3.0 / 14.0};
 
 /// The burst has the same phase in each line of NTSC. In PAL the phase changes between two values, one for the even and
 /// one for the odd lines. The difference of the phase of a line from the usual phase is a time error of that line.
-void FieldRenderer::lock_to_burst(RenderedField& out) {
+void DiscRenderer::correct_lines(RenderedField& out) {
     const f64 cycles = layout_.subcarrier / standard_.line_rate;
     const usize count = out.lines.size() - 1;
     std::vector<std::complex<f64>> bursts(count);
@@ -191,38 +200,100 @@ void FieldRenderer::lock_to_burst(RenderedField& out) {
     }
 }
 
-/// Uses the front porch before each line pulse: from 1.3 µs to 0.4 µs before the line starts.
-f32 FieldRenderer::measure_blanking(const RenderedField& out, f64& noise) const {
+}  // namespace
+
+/// Uses the table of the filter.
+void interpolate(std::span<const f32> signal, f64 start, f64 step, std::span<f32> out) noexcept {
+    const auto limit = static_cast<f64>(signal.size() - kTaps - 1);
+    kernels().interpolate(signal.data(), interpolator().table.data(), start - (static_cast<f64>(kTaps) / 2.0 - 1.0),
+                          step, limit, out.data(), out.size());
+}
+
+/// Selects the class from the medium.
+std::unique_ptr<FieldRenderer> FieldRenderer::create(const RfStandard& standard, f64 video_rate) {
+    if (standard.tape()) {
+        return std::make_unique<TapeRenderer>(standard, video_rate);
+    }
+    return std::make_unique<DiscRenderer>(standard, video_rate);
+}
+
+/// Gives the layout of a system.
+const TbcLayout& TbcLayout::of(VideoSystem system) noexcept {
+    return system == VideoSystem::pal ? kPal : system == VideoSystem::pal_m ? kPalM : kNtsc;
+}
+
+/// Keeps the numbers.
+FieldRenderer::FieldRenderer(const RfStandard& standard, f64 video_rate)
+    : standard_(standard),
+      layout_(TbcLayout::of(standard.system)),
+      shape_(FieldShape::of(standard.system)),
+      rate_(video_rate),
+      row_(layout_.width) {}
+
+/// Copies the video of the field, corrects the lines, and makes the rows.
+void FieldRenderer::run(const FieldPlan& plan, const ChunkWindow& window, RenderedField& out) {
+    const f64 line = rate_ / standard_.line_rate;
+    out.first = plan.first;
+    out.found = plan.found;
+    out.good_lines = plan.good_lines;
+    out.lines = plan.lines;
+    out.place = static_cast<u64>(std::max(0.0, plan.lines.front())) * BlockShape::video_step;
+    origin_ = static_cast<s64>(std::floor(plan.lines.front() - line));
+    signal_.resize(static_cast<usize>(plan.lines.back() - plan.lines.front() + 3.0 * line));
+    window.copy([](const RfChunk& chunk) -> const std::vector<f32>& { return chunk.video; }, BlockShape::video_step,
+                origin_, signal_);
+    correct_lines(out);
+    const Levels levels = measure_levels(out);
+
+    const f32 scale = levels.gain * static_cast<f32>(layout_.white - layout_.blanking);
+    const f32 bias = static_cast<f32>(layout_.blanking) - levels.blanking * scale + 0.5F;
+    const u32 rows = shape_.rows(plan.first);
+    out.samples.assign(usize{shape_.stored_rows} * layout_.width, static_cast<u16>(layout_.blanking));
+    for (u32 row = 0; row < rows; ++row) {
+        resample_row(out, row);
+        u16* to = out.samples.data() + usize{row} * layout_.width;
+        for (usize i = 0; i < row_.size(); ++i) {
+            to[i] = static_cast<u16>(static_cast<s32>(std::clamp(row_[i] * scale + bias, 0.0F, 65535.0F)));
+        }
+        for (f32& level : row_) {
+            level -= levels.blanking;
+        }
+        examine_row(row, out);
+    }
+    add_dropouts(window, out);
+    finish(window, out);
+}
+
+/// Uses the median of the lines, so that a dropout does not change the result.
+f64 FieldRenderer::measure_part(const RenderedField& out, f64 from, f64 length, f64& noise) const {
     std::vector<f64> levels;
     std::vector<f64> noises;
-    const auto length = static_cast<usize>(0.9e-6 * rate_);
+    const auto count = static_cast<usize>(length * rate_);
     for (usize row = 24; row + 8 < out.lines.size(); ++row) {
-        const auto from = static_cast<s64>(out.lines[row] - 1.3e-6 * rate_) - origin_;
-        if (from < 0 || static_cast<usize>(from) + length > signal_.size()) {
+        const auto start = static_cast<s64>(out.lines[row] + from * rate_) - origin_;
+        if (start < 0 || static_cast<usize>(start) + count > signal_.size()) {
             continue;
         }
-        const f32* values = signal_.data() + from;
+        const f32* values = signal_.data() + start;
         f64 sum = 0.0;
         f64 squares = 0.0;
-        for (usize i = 0; i < length; ++i) {
+        for (usize i = 0; i < count; ++i) {
             const auto value = static_cast<f64>(values[i]);
             sum += value;
             squares += value * value;
         }
-        const f64 mean = sum / static_cast<f64>(length);
+        const f64 mean = sum / static_cast<f64>(count);
         levels.push_back(mean);
-        noises.push_back(std::sqrt(std::max(0.0, squares / static_cast<f64>(length) - mean * mean)));
+        noises.push_back(std::sqrt(std::max(0.0, squares / static_cast<f64>(count) - mean * mean)));
     }
     noise = median(noises);
-    return static_cast<f32>(std::clamp(median(levels), -0.1, 0.1));
+    return median(levels);
 }
 
 /// Moves along the line with a fixed step. Between two line starts the time is a straight line.
 void FieldRenderer::resample_row(const RenderedField& out, usize row) {
     const f64 step = (out.lines[row + 1] - out.lines[row]) / layout_.width;
-    const f64 start = out.lines[row] - static_cast<f64>(origin_) - (static_cast<f64>(kTaps) / 2.0 - 1.0);
-    const auto limit = static_cast<f64>(signal_.size() - kTaps - 1);
-    kernels().interpolate(signal_.data(), interpolator().table.data(), start, step, limit, row_.data(), row_.size());
+    interpolate(signal_, out.lines[row] - static_cast<f64>(origin_), step, row_);
 }
 
 /// A weak part that is longer than a line gives one entry for each row.

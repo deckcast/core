@@ -31,7 +31,7 @@ constexpr f32 kFullLevel = 32767.0F / 1.5F;
 }  // namespace
 
 /// Makes the filter table: a low-pass with a Blackman-Harris window.
-SoundRenderer::SoundRenderer(const DiscStandard& standard, f64 video_rate)
+SoundRenderer::SoundRenderer(const RfStandard& standard, f64 video_rate)
     // 44.1 kHz is a fixed multiple of the line rate: 1764 / 625 for PAL and 7007 / 2500 for NTSC.
     : samples_per_line_(standard.system == VideoSystem::pal ? 1764.0 / 625.0 : 7007.0 / 2500.0),
       usual_line_(video_rate / standard.line_rate),

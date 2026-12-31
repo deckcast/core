@@ -16,7 +16,8 @@ constexpr const char* kTables[] = {
     "git_branch TEXT, git_commit TEXT, video_sample_rate REAL, active_video_start INTEGER, active_video_end INTEGER, "
     "field_width INTEGER, field_height INTEGER, number_of_sequential_fields INTEGER, colour_burst_start INTEGER, "
     "colour_burst_end INTEGER, is_mapped INTEGER, is_subcarrier_locked INTEGER, is_widescreen INTEGER, "
-    "white_16b_ire INTEGER, black_16b_ire INTEGER, blanking_16b_ire INTEGER, capture_notes TEXT, chroma_gain REAL)",
+    "white_16b_ire INTEGER, black_16b_ire INTEGER, blanking_16b_ire INTEGER, capture_notes TEXT, chroma_gain REAL, "
+    "tape_format TEXT)",
     "CREATE TABLE pcm_audio_parameters (capture_id INTEGER PRIMARY KEY, bits INTEGER, is_signed INTEGER, "
     "is_little_endian INTEGER, sample_rate REAL)",
     "CREATE TABLE field_record (capture_id INTEGER NOT NULL, field_id INTEGER NOT NULL, audio_samples INTEGER, "
@@ -75,6 +76,11 @@ Result<std::unique_ptr<TbcWriter>> TbcWriter::create(const std::filesystem::path
     if (auto done = open(".tbc", writer->video_); !done) {
         return done.error();
     }
+    if (!options.tape_format.empty()) {
+        if (auto done = open("_chroma.tbc", writer->colour_); !done) {
+            return done.error();
+        }
+    }
     if (options.sound) {
         if (auto done = open(".pcm", writer->sound_); !done) {
             return done.error();
@@ -122,12 +128,13 @@ Result<void> TbcWriter::start_metadata(const std::filesystem::path& file) {
     auto added = db_->run(
         "INSERT INTO capture (capture_id, system, decoder, video_sample_rate, active_video_start, active_video_end, "
         "field_width, field_height, number_of_sequential_fields, colour_burst_start, colour_burst_end, is_mapped, "
-        "is_subcarrier_locked, is_widescreen, white_16b_ire, black_16b_ire, blanking_16b_ire, chroma_gain) "
-        "VALUES (1, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?, 0, ?, 0, ?, ?, ?, 1.0)",
+        "is_subcarrier_locked, is_widescreen, white_16b_ire, black_16b_ire, blanking_16b_ire, chroma_gain, "
+        "tape_format) "
+        "VALUES (1, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?, 0, ?, 0, ?, ?, ?, 1.0, ?)",
         {std::string(to_string(options_.system)), options_.decoder, layout.subcarrier * 4.0, whole(layout.active_start),
          whole(layout.active_end), whole(layout.width), whole(shape.stored_rows), whole(layout.burst_start),
          whole(layout.burst_end), whole(options_.system == VideoSystem::ntsc ? 1 : 0), whole(layout.white),
-         whole(layout.black), whole(layout.blanking)});
+         whole(layout.black), whole(layout.blanking), options_.tape_format});
     if (!added) {
         return added.error();
     }
@@ -168,13 +175,16 @@ Result<void> TbcWriter::write(const RenderedField& field, std::span<const s16> s
         file.write(reinterpret_cast<const char*>(bytes_.data()), static_cast<std::streamsize>(bytes_.size()));
     };
     put_words(video_, field.samples);
+    if (colour_.is_open()) {
+        put_words(colour_, field.colour);
+    }
     if (options_.sound) {
         put_words(sound_, sound);
     }
     if (options_.digital) {
         digital_.write(reinterpret_cast<const char*>(digital.data()), static_cast<std::streamsize>(digital.size()));
     }
-    if (!video_ || !sound_ || !digital_) {
+    if (!video_ || !colour_ || !sound_ || !digital_) {
         return fail(ErrorCode::io, "Cannot write the decoded files. Is the disk full?");
     }
     const s64 field_id = fields_++;
@@ -216,7 +226,7 @@ Result<void> TbcWriter::finish() {
     }
     transaction_.reset();
     db_.reset();
-    for (std::ofstream* file : {&video_, &sound_, &digital_}) {
+    for (std::ofstream* file : {&video_, &colour_, &sound_, &digital_}) {
         if (file->is_open()) {
             file->close();
             if (!*file) {

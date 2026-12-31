@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 The DeckCast authors
 #include <deckcast/analog/capture.hpp>
+#include <deckcast/analog/colour.hpp>
 #include <deckcast/analog/rf_decode.hpp>
 #include <deckcast/base/file_bytes.hpp>
 
@@ -176,7 +177,165 @@ TEST_P(RfDecodeTest, GivesTheSameFilesWithEachNumberOfThreads) {
 INSTANTIATE_TEST_SUITE_P(Systems, RfDecodeTest, testing::Values(VideoSystem::ntsc, VideoSystem::pal),
                          [](const auto& one) { return one.param == VideoSystem::pal ? "Pal" : "Ntsc"; });
 
-/// Tests that a capture without a disc signal gives an error and no files.
+/// A tape format for a test.
+struct TapeCase {
+    RfMedium medium{RfMedium::vhs};
+    VideoSystem system{VideoSystem::ntsc};
+    f64 offset{0.0};  ///< The error of the carrier of the recorder, in hertz.
+};
+
+/// Writes the capture of a tape and decodes it.
+class RfTapeTest : public testing::TestWithParam<TapeCase> {
+protected:
+    /// Gives a capture with four colour bars: grey, yellow, red and blue.
+    static test::TapeOptions bars() {
+        test::TapeOptions tape;
+        tape.medium = GetParam().medium;
+        tape.system = GetParam().system;
+        tape.offset = GetParam().offset;
+        // The systems with 525 lines have black a little above blanking.
+        const f64 black = tape.system == VideoSystem::pal ? 0.0 : 0.075;
+        tape.picture = [black](f64, f64 x) { return black + (1.0 - black) * bar_at(x).y; };
+        tape.colour = [black](f64, f64 x) {
+            const test::Yuv bar = bar_at(x);
+            return (1.0 - black) * std::complex<f64>(bar.u, bar.v);
+        };
+        return tape;
+    }
+
+    /// Decodes a capture. The decoder must find the format without help.
+    /// @param tape       The settings of the capture.
+    /// @param long_play  The setting of the decoder.
+    Result<RfDecodeReport> decode(const test::TapeOptions& tape, bool long_play = false) {
+        test::write_rf_file(folder_ / "tape.s16", test::make_tape_capture(tape));
+        source_ = open_rf_source(folder_ / "tape.s16").value();
+        RfDecodeOptions options;
+        options.long_play = long_play;
+        options.overwrite = true;
+        return RfDecode(*source_, folder_ / "tape", options).run();
+    }
+
+    /// Opens a decoded tape, makes a picture and compares the bars.
+    /// @param file      The video of the set.
+    /// @param accuracy  The largest error of a colour, from 0 to 255.
+    static void expect_bars(const std::filesystem::path& file, f64 accuracy) {
+        const auto capture = open_capture(file);
+        ASSERT_TRUE(capture.ok()) << capture.error().message;
+        const CaptureInfo& info = capture.value()->info();
+        EXPECT_EQ(info.system, GetParam().system);
+        EXPECT_EQ(info.tape_format, to_string(GetParam().medium));
+        EXPECT_TRUE(info.separate_chroma);
+        CompositeFrame frame;
+        ASSERT_TRUE(capture.value()->read(0, frame).ok());
+        ColourDecoder decoder(info);
+        media::VideoPicture picture;
+        const ColourReport report = decoder.decode(frame, picture);
+        EXPECT_TRUE(report.colour);
+        EXPECT_NEAR(report.burst_level, traits_of(info.system).burst_level, 0.02);
+        EXPECT_GT(report.burst_steadiness, 0.98);
+        std::vector<u8> rgba;
+        to_rgba(picture, rgba);
+        for (const u32 y : {60U, 61U, 300U, 301U, decoder.height() - 60U}) {
+            for (usize bar = 0; bar < kBars.size(); ++bar) {
+                const f64 time = 11.0e-6 + 50.0e-6 * (static_cast<f64>(bar) + 0.5) / kBars.size();
+                const auto x = static_cast<usize>((time * info.sample_rate - info.active_start) * decoder.width() /
+                                                  (info.active_end - info.active_start));
+                for (usize i = 0; i < 3; ++i) {
+                    EXPECT_NEAR(rgba[4 * (y * decoder.width() + x) + i], 255.0 * kBars[bar][i], accuracy)
+                        << "row " << y << " bar " << bar << " part " << i;
+                }
+            }
+        }
+    }
+
+    const test::ScratchFolder folder_;
+    std::unique_ptr<RfSource> source_;
+
+private:
+    /// The colours of the bars.
+    static constexpr std::array<std::array<f64, 3>, 4> kBars = {
+        {{0.5, 0.5, 0.5}, {0.6, 0.6, 0.2}, {0.6, 0.2, 0.2}, {0.2, 0.2, 0.6}}};
+
+    /// Gives the colour at a place from 0 to 1.
+    static test::Yuv bar_at(f64 x) {
+        const auto& rgb = kBars[std::min<usize>(static_cast<usize>(x * kBars.size()), kBars.size() - 1)];
+        return test::from_rgb(rgb[0], rgb[1], rgb[2]);
+    }
+};
+
+/// Tests that the format is found, and that the colours of the picture are correct.
+TEST_P(RfTapeTest, DecodesColourBars) {
+    const auto report = decode(bars());
+    ASSERT_TRUE(report.ok()) << report.error().message;
+    EXPECT_EQ(report.value().medium, GetParam().medium);
+    EXPECT_EQ(report.value().system, GetParam().system);
+    EXPECT_GE(report.value().fields, 3U);
+    EXPECT_EQ(report.value().lost_fields, 0U);
+    EXPECT_EQ(report.value().dropouts, 0U);
+    EXPECT_FALSE(report.value().sound);
+    EXPECT_FALSE(report.value().digital);
+    EXPECT_FALSE(std::filesystem::exists(folder_ / "tape.pcm"));
+    expect_bars(report.value().video, 8.0);
+}
+
+/// Tests a tape whose speed is not steady and whose two heads are not at the same place.
+TEST_P(RfTapeTest, FollowsAnUnsteadyTape) {
+    test::TapeOptions tape = bars();
+    tape.wobble = 4.0e-6;
+    tape.jump = 8.0e-6;
+    const auto report = decode(tape);
+    ASSERT_TRUE(report.ok()) << report.error().message;
+    EXPECT_EQ(report.value().medium, GetParam().medium);
+    EXPECT_EQ(report.value().system, GetParam().system);
+    EXPECT_EQ(report.value().lost_fields, 0U);
+    expect_bars(report.value().video, 12.0);
+}
+
+/// Tests the setting for tapes whose burst is not stronger than usual.
+TEST_P(RfTapeTest, DecodesLongPlay) {
+    test::TapeOptions tape = bars();
+    tape.long_play = true;
+    const auto report = decode(tape, true);
+    ASSERT_TRUE(report.ok()) << report.error().message;
+    expect_bars(report.value().video, 8.0);
+}
+
+/// Tests that a colour system which the decoder does not know gives a grey picture.
+TEST_P(RfTapeTest, GivesAGreyPictureForOtherColour) {
+    test::TapeOptions tape = bars();
+    tape.other_colour = true;
+    const auto report = decode(tape);
+    ASSERT_TRUE(report.ok()) << report.error().message;
+    const std::vector<s16> colour = read_words(folder_ / "tape_chroma.tbc");
+    ASSERT_FALSE(colour.empty());
+    // The zero of the unsigned samples is 32768, which is the smallest signed number.
+    EXPECT_TRUE(std::all_of(colour.begin(), colour.end(), [](s16 value) { return value == -32768; }));
+}
+
+/// Tests a tape of a home computer, which has one very long vertical pulse.
+TEST_P(RfTapeTest, FindsASolidVerticalPulse) {
+    test::TapeOptions tape = bars();
+    tape.solid = true;
+    const auto report = decode(tape);
+    ASSERT_TRUE(report.ok()) << report.error().message;
+    EXPECT_EQ(report.value().system, GetParam().system);
+    EXPECT_EQ(report.value().lost_fields, 0U);
+    expect_bars(report.value().video, 10.0);
+}
+
+/// The formats of the tests. Three recorders have an error of the carrier.
+constexpr std::array kTapes{
+    TapeCase{RfMedium::vhs, VideoSystem::ntsc, 0.1e6}, TapeCase{RfMedium::vhs, VideoSystem::pal, -0.1e6},
+    TapeCase{RfMedium::vhs, VideoSystem::pal_m, 0.0}, TapeCase{RfMedium::svhs, VideoSystem::ntsc, 0.1e6},
+    TapeCase{RfMedium::svhs, VideoSystem::pal, 0.0}};
+
+INSTANTIATE_TEST_SUITE_P(Tapes, RfTapeTest, testing::ValuesIn(kTapes), [](const auto& one) {
+    const VideoSystem system = one.param.system;
+    const char* const end = system == VideoSystem::pal ? "Pal" : system == VideoSystem::pal_m ? "PalM" : "Ntsc";
+    return std::string(one.param.medium == RfMedium::svhs ? "SuperVhs" : "Vhs") + end;
+});
+
+/// Tests that a capture without a known signal gives an error and no files.
 TEST(RfDecodeErrorTest, RefusesNoise) {
     const test::ScratchFolder folder;
     std::mt19937 random(5);

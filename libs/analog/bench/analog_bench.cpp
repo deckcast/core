@@ -15,6 +15,8 @@
 
 #include "analog_test_util.hpp"
 #include "rf/bit_detector.hpp"
+#include "rf/field_finder.hpp"
+#include "rf/field_renderer.hpp"
 #include "rf/kernels.hpp"
 #include "rf/rf_demodulator.hpp"
 #include "rf_test_util.hpp"
@@ -143,14 +145,31 @@ const std::vector<f32>& capture_samples() {
     return samples;
 }
 
+/// Gives a VHS capture of 0.1 s.
+const std::vector<f32>& tape_samples() {
+    static const std::vector<f32> samples = [] {
+        test::TapeOptions options;
+        options.seconds = 0.1;
+        options.picture = [](f64, f64 x) { return 0.8 * x; };
+        options.colour = [](f64 row, f64) { return std::polar(0.2, row / 30.0); };
+        return test::make_tape_capture(options);
+    }();
+    return samples;
+}
+
+/// Gives the generated capture of a medium.
+const std::vector<f32>& samples_of(RfMedium medium) {
+    return medium == RfMedium::laserdisc ? capture_samples() : tape_samples();
+}
+
 /// Measures the demodulation of 64 blocks (11 ms of a capture) with one thread. The counter "speed" is 1 for the speed
 /// of a player.
-void BM_DemodulateDisc(benchmark::State& state) {
+void BM_Demodulate(benchmark::State& state, RfMedium medium) {
     using detail::BlockShape;
     constexpr usize kNet = 64 * BlockShape::net;
-    const std::span<const f32> samples = std::span(capture_samples()).first(kNet + 2 * BlockShape::guard);
+    const std::span<const f32> samples = std::span(samples_of(medium)).first(kNet + 2 * BlockShape::guard);
     const auto demodulator = detail::RfDemodulator::create();
-    const detail::RfFilters filters(detail::disc_standard(VideoSystem::ntsc), test::kRfRate, 0.1);
+    const detail::RfFilters filters(*detail::find_standard(medium, VideoSystem::ntsc), test::kRfRate, 0.1);
     detail::RfChunk chunk;
     for (auto _ : state) {
         demodulator.value()->run(samples, 0, filters, chunk);
@@ -159,7 +178,41 @@ void BM_DemodulateDisc(benchmark::State& state) {
     state.counters["speed"] =
         benchmark::Counter(static_cast<f64>(state.iterations()) * kNet / test::kRfRate, benchmark::Counter::kIsRate);
 }
-BENCHMARK(BM_DemodulateDisc)->Unit(benchmark::kMillisecond);
+BENCHMARK_CAPTURE(BM_Demodulate, Disc, RfMedium::laserdisc)->Unit(benchmark::kMillisecond);
+BENCHMARK_CAPTURE(BM_Demodulate, Tape, RfMedium::vhs)->Unit(benchmark::kMillisecond);
+
+/// Measures one field of a tape after the demodulation: the lines, the luma and the colour.
+void BM_RenderTapeField(benchmark::State& state) {
+    using detail::BlockShape;
+    constexpr usize kNet = 64 * BlockShape::net;
+    constexpr f64 kVideoRate = test::kRfRate / static_cast<f64>(BlockShape::video_step);
+    const detail::RfStandard& standard = *detail::find_standard(RfMedium::vhs, VideoSystem::ntsc);
+    const auto demodulator = detail::RfDemodulator::create();
+    const detail::RfFilters filters(standard, test::kRfRate, 0.0);
+    detail::FieldFinder finder(standard, kVideoRate);
+    detail::ChunkWindow window;
+    std::vector<detail::FieldPlan> plans;
+    const std::span<const f32> samples = tape_samples();
+    for (usize at = 0; at + kNet + 2 * BlockShape::guard <= samples.size(); at += kNet) {
+        auto chunk = std::make_shared<detail::RfChunk>();
+        demodulator.value()->run(samples.subspan(at, kNet + 2 * BlockShape::guard), at, filters, *chunk);
+        finder.push(*chunk, plans);
+        window.chunks.push_back(std::move(chunk));
+    }
+    if (plans.empty()) {
+        state.SkipWithError("The capture has no field");
+        return;
+    }
+    const auto renderer = detail::FieldRenderer::create(standard, kVideoRate);
+    detail::RenderedField field;
+    for (auto _ : state) {
+        renderer->run(plans.front(), window, field);
+        benchmark::DoNotOptimize(field.colour.data());
+    }
+    state.counters["speed"] =
+        benchmark::Counter(static_cast<f64>(state.iterations()) / 59.94, benchmark::Counter::kIsRate);
+}
+BENCHMARK(BM_RenderTapeField)->Unit(benchmark::kMillisecond);
 
 /// Measures the angles of a block for each version of the kernels. The argument is the CpuLevel.
 void BM_PhaseSteps(benchmark::State& state) {
@@ -198,17 +251,17 @@ void BM_DetectBits(benchmark::State& state) {
 }
 BENCHMARK(BM_DetectBits)->Unit(benchmark::kMicrosecond);
 
-/// Measures the full decode of 0.1 s, with the two short tests before it. The argument is the number of threads.
-void BM_DecodeDisc(benchmark::State& state) {
+/// Measures the full decode of 0.1 s, with the short tests before it. The argument is the number of threads.
+void BM_Decode(benchmark::State& state, RfMedium medium) {
     const test::ScratchFolder folder;
-    test::write_rf_file(folder / "disc.s16", capture_samples());
-    const auto source = open_rf_source(folder / "disc.s16");
+    test::write_rf_file(folder / "rf.s16", samples_of(medium));
+    const auto source = open_rf_source(folder / "rf.s16");
     RfDecodeOptions options;
     options.threads = static_cast<usize>(state.range(0));
     options.overwrite = true;
     f64 seconds = 0.0;
     for (auto _ : state) {
-        const auto report = RfDecode(*source.value(), folder / "disc", options).run();
+        const auto report = RfDecode(*source.value(), folder / "rf", options).run();
         if (!report) {
             state.SkipWithError(report.error().message.c_str());
             break;
@@ -217,7 +270,8 @@ void BM_DecodeDisc(benchmark::State& state) {
     }
     state.counters["speed"] = benchmark::Counter(seconds, benchmark::Counter::kIsRate);
 }
-BENCHMARK(BM_DecodeDisc)->Arg(1)->Arg(4)->Unit(benchmark::kMillisecond)->UseRealTime();
+BENCHMARK_CAPTURE(BM_Decode, Disc, RfMedium::laserdisc)->Arg(1)->Arg(4)->Unit(benchmark::kMillisecond)->UseRealTime();
+BENCHMARK_CAPTURE(BM_Decode, Tape, RfMedium::vhs)->Arg(1)->Arg(4)->Unit(benchmark::kMillisecond)->UseRealTime();
 
 }  // namespace
 }  // namespace dc::analog

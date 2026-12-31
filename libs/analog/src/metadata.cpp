@@ -182,6 +182,23 @@ Result<TbcMetadata> read_tbc_database(const std::filesystem::path& file) {
     if (!found) {
         return fail(ErrorCode::parse, "The metadata has no capture");
     }
+    // Only our own decoder writes this column.
+    bool has_format = false;
+    done = each_row(db, "SELECT name FROM pragma_table_info('capture') WHERE name = 'tape_format'",
+                    [&](const db::Statement& /*row*/) {
+                        has_format = true;
+                        return true;
+                    });
+    if (done && has_format) {
+        done =
+            each_row(db, "SELECT tape_format FROM capture ORDER BY capture_id LIMIT 1", [&](const db::Statement& row) {
+                out.info.tape_format = row.column_text(0);
+                return true;
+            });
+    }
+    if (!done) {
+        return done.error();
+    }
     out.sound.rate = 0;
     done = each_row(db, "SELECT bits, sample_rate FROM pcm_audio_parameters LIMIT 1", [&](const db::Statement& row) {
         set_sound(row.column_double(0), row.column_double(1), out.sound);

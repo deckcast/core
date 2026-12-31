@@ -23,12 +23,21 @@ constexpr usize kVideoSize = Shape::input / Shape::video_step;
 constexpr usize kSyncSize = Shape::input / Shape::sync_step;
 constexpr usize kSoundSize = Shape::input / Shape::sound_step;
 constexpr usize kDigitalSize = Shape::input / Shape::digital_step;
+constexpr usize kColourSize = Shape::input / Shape::colour_step;
 
 /// The pass band and the stop band of a sound channel, from its carrier. The deviation is not more than 150 kHz.
 constexpr f64 kSoundPass = 170.0e3;
 constexpr f64 kSoundStop = 240.0e3;
 /// The deviation of the sound at full level.
 constexpr f64 kSoundDeviation = 100.0e3;
+
+/// The pass band and the stop band of the colour of a tape, from its carrier.
+constexpr f64 kColourPass = 0.4e6;
+constexpr f64 kColourStop = 0.6e6;
+/// The colour bin is a multiple of this number. Then its phase does not jump between two blocks, because each block
+/// starts 7/8 of a transform after the block before it.
+constexpr usize kColourGrid = 8;
+static_assert(Shape::net % (Shape::input / kColourGrid) == 0);
 
 /// The bands of the synchronisation signal. The pulses keep their edges, and the colour and the pilot burst go away.
 constexpr f64 kSyncPass = 0.4e6;
@@ -62,7 +71,8 @@ f64 rise(f64 f, f64 from, f64 to) noexcept {
 }
 
 /// Gives the phase that removes a delay which the disc has.
-/// @param table  Pairs of a frequency in MHz and the delay in ns. The last delay is used after the last pair.
+/// @param table  Pairs of a frequency in MHz and the delay in ns. The last delay is used after the last pair. A table
+///               with zeros only has no delay.
 /// @param f      The frequency in hertz.
 template <usize count>
 f64 delay_phase(const std::array<std::array<f64, 2>, count>& table, f64 f) noexcept {
@@ -71,7 +81,7 @@ f64 delay_phase(const std::array<std::array<f64, 2>, count>& table, f64 f) noexc
     f64 area = 0.0;  // In MHz × ns, which is 1/1000 of a turn.
     f64 x = table[0][0];
     f64 y = table[0][1];
-    for (usize i = 1; i < count && x < end; ++i) {
+    for (usize i = 1; i < count && x < end && table[i][0] > table[i - 1][0]; ++i) {
         const f64 next = std::min(end, table[i][0]);
         const f64 slope = (table[i][1] - table[i - 1][1]) / (table[i][0] - table[i - 1][0]);
         const f64 value = table[i - 1][1] + slope * (next - table[i - 1][0]);
@@ -82,36 +92,6 @@ f64 delay_phase(const std::array<std::array<f64, 2>, count>& table, f64 f) noexc
     area += std::max(0.0, end - x) * y;
     return kTurn * area * 1.0e-3;
 }
-
-/// The NTSC standard. The white level is 100 IRE, and the pulses are at -40 IRE.
-constexpr DiscStandard kNtsc{
-    VideoSystem::ntsc,
-    4.5e6 / 286.0,
-    8.1e6,
-    8.1e6 + 1.7e6 * 100.0 / 140.0,
-    -0.4,
-    320.0e-9,
-    120.0e-9,
-    {3.2e6, 3.8e6, 12.5e6, 14.5e6},
-    4.2e6,
-    5.6e6,
-    {146.25 * 4.5e6 / 286.0, 178.75 * 4.5e6 / 286.0},
-    {{{0.0, 0.0}, {0.5, 0.0}, {2.0, -15.0}, {3.0, -45.0}, {3.58, -80.0}, {4.0, -135.0}, {4.2, -200.0}}}};
-
-/// The PAL standard.
-constexpr DiscStandard kPal{
-    VideoSystem::pal,
-    15625.0,
-    7.1e6,
-    7.9e6,
-    -3.0 / 7.0,
-    400.0e-9,
-    100.0e-9,
-    {1.9e6, 2.8e6, 12.5e6, 14.5e6},
-    4.9e6,
-    6.2e6,
-    {43.75 * 15625.0, 68.25 * 15625.0},
-    {{{0.0, 0.0}, {0.5, 0.0}, {2.0, -10.0}, {3.0, -35.0}, {4.0, -85.0}, {4.43, -135.0}, {4.8, -200.0}}}};
 
 /// Changes a complex number to single precision.
 std::complex<f32> narrow(const Complex& value) noexcept {
@@ -140,20 +120,16 @@ void keep_net(usize block, usize step, const f32* signal, std::vector<f32>& out)
 
 }  // namespace
 
-/// Gives the standard of a system.
-const DiscStandard& disc_standard(VideoSystem system) noexcept {
-    return system == VideoSystem::pal ? kPal : kNtsc;
-}
-
 /// Samples each filter at the frequencies of its bins.
-RfFilters::RfFilters(const DiscStandard& standard, f64 rate_in, f64 detail) : rate(rate_in) {
+RfFilters::RfFilters(const RfStandard& standard, f64 rate_in, f64 detail) : rate(rate_in) {
     const f64 bin = rate / static_cast<f64>(Shape::input);
     const f64 subcarrier = traits_of(standard.system).cycles_per_line * standard.line_rate;
     const auto& band = standard.radio_band;
     radio.resize(kVideoSize);
     for (usize k = 0; k < radio.size(); ++k) {
         const f64 f = static_cast<f64>(k) * bin;
-        radio[k] = static_cast<f32>(rise(f, band[0], band[1]) * (1.0 - rise(f, band[2], band[3])));
+        const f64 tilt = std::pow(f / standard.blanking, standard.tilt);
+        radio[k] = static_cast<f32>(tilt * rise(f, band[0], band[1]) * (1.0 - rise(f, band[2], band[3])));
     }
 
     const f64 video_rate = rate / static_cast<f64>(Shape::video_step);
@@ -179,6 +155,19 @@ RfFilters::RfFilters(const DiscStandard& standard, f64 rate_in, f64 detail) : ra
             sync[k] = static_cast<f32>((1.0 - rise(f, kSyncPass, kSyncStop)) * static_cast<f64>(kSyncSize) /
                                        static_cast<f64>(kVideoSize));
         }
+    }
+
+    if (standard.tape()) {
+        const f64 carrier = standard.colour.cycles * standard.line_rate / bin;
+        colour_bin = static_cast<usize>(std::lround(carrier / static_cast<f64>(kColourGrid))) * kColourGrid;
+        const auto wanted = static_cast<usize>(std::ceil(kColourStop / bin));
+        const usize half = std::min({wanted, colour_bin - 1, kColourSize / 2 - 1});
+        for (usize k = colour_bin - half; k <= colour_bin + half; ++k) {
+            const f64 f = std::abs(static_cast<f64>(k) - carrier) * bin;
+            // Two times the positive frequencies give the size of the real signal.
+            colour.push_back(static_cast<f32>(2.0 * (1.0 - rise(f, kColourPass, kColourStop))));
+        }
+        return;
     }
 
     const f64 sound_rate = rate / static_cast<f64>(Shape::sound_step);
@@ -213,23 +202,25 @@ Result<std::unique_ptr<RfDemodulator>> RfDemodulator::create() {
     auto sync = dsp::RealFft::create(kSyncSize);
     auto sound = dsp::ComplexInverseFft::create(kSoundSize);
     auto digital = dsp::RealFft::create(kDigitalSize);
-    if (!radio || !carrier || !video || !sync || !sound || !digital) {
+    auto colour = dsp::ComplexInverseFft::create(kColourSize);
+    if (!radio || !carrier || !video || !sync || !sound || !digital || !colour) {
         return fail(ErrorCode::internal, "Cannot make the transforms of the decoder");
     }
-    return std::unique_ptr<RfDemodulator>(new RfDemodulator(std::move(radio).value(), std::move(carrier).value(),
-                                                            std::move(video).value(), std::move(sync).value(),
-                                                            std::move(sound).value(), std::move(digital).value()));
+    return std::unique_ptr<RfDemodulator>(new RfDemodulator(
+        std::move(radio).value(), std::move(carrier).value(), std::move(video).value(), std::move(sync).value(),
+        std::move(sound).value(), std::move(digital).value(), std::move(colour).value()));
 }
 
 /// Keeps the transforms and makes the buffers.
 RfDemodulator::RfDemodulator(dsp::RealFft radio, dsp::ComplexInverseFft carrier, dsp::RealFft video, dsp::RealFft sync,
-                             dsp::ComplexInverseFft sound, dsp::RealFft digital)
+                             dsp::ComplexInverseFft sound, dsp::RealFft digital, dsp::ComplexInverseFft colour)
     : radio_fft_(std::move(radio)),
       carrier_fft_(std::move(carrier)),
       video_fft_(std::move(video)),
       sync_fft_(std::move(sync)),
       sound_fft_(std::move(sound)),
       digital_fft_(std::move(digital)),
+      colour_fft_(std::move(colour)),
       bins_(Shape::input / 2 + 1),
       video_bins_(kVideoSize / 2 + 1),
       part_bins_(kVideoSize / 2 + 1),
@@ -242,15 +233,23 @@ void RfDemodulator::run(std::span<const f32> samples, u64 start, const RfFilters
     out.start = start;
     out.video.resize(net / Shape::video_step);
     out.sync.resize(net / Shape::sync_step);
-    out.sound[0].resize(net / Shape::sound_step);
-    out.sound[1].resize(net / Shape::sound_step);
-    out.digital.resize(net / Shape::digital_step);
+    const bool tape = !filters.colour.empty();
+    for (usize i = 0; i < 2; ++i) {
+        out.sound[i].resize(tape ? 0 : net / Shape::sound_step);
+        out.colour[i].resize(tape ? net / Shape::colour_step : 0);
+    }
+    out.digital.resize(tape ? 0 : net / Shape::digital_step);
+    out.colour_carrier = static_cast<f64>(filters.colour_bin * Shape::video_step) / static_cast<f64>(Shape::input);
     power_.resize(net / Shape::video_step + 2 * kWeakSide);
     for (usize block = 0; block < blocks; ++block) {
         radio_fft_.forward(samples.subspan(block * Shape::net, Shape::input), bins_);
         run_video(filters, block, out);
-        run_sound(filters, block, out);
-        run_digital(filters, block, out);
+        if (tape) {
+            run_colour(filters, block, out);
+        } else {
+            run_sound(filters, block, out);
+            run_digital(filters, block, out);
+        }
     }
     find_weak(out);
 }
@@ -309,6 +308,24 @@ void RfDemodulator::run_digital(const RfFilters& filters, usize block, RfChunk& 
     const std::span<f32> signal = std::span(signal_).first(kDigitalSize);
     digital_fft_.inverse(bins, signal);
     keep_net(block, Shape::digital_step, signal.data(), out.digital);
+}
+
+/// Moves the band of the colour to 0 Hz. The band has less bins than the transform.
+void RfDemodulator::run_colour(const RfFilters& filters, usize block, RfChunk& out) {
+    const auto bins = colour_fft_.bins();
+    std::fill(bins.begin(), bins.end(), std::complex<f32>());
+    const usize half = filters.colour.size() / 2;
+    const std::complex<f32>* band = bins_.data() + filters.colour_bin - half;
+    const Kernels& fast = kernels();
+    fast.scale(floats(band + half), filters.colour.data() + half, floats(bins.data()), half + 1);
+    fast.scale(floats(band), filters.colour.data(), floats(bins.data() + bins.size() - half), half);
+    const auto samples = colour_fft_.inverse();
+    constexpr usize kNet = Shape::net / Shape::colour_step;
+    for (usize i = 0; i < kNet; ++i) {
+        const std::complex<f32> value = samples[Shape::guard / Shape::colour_step + i] / static_cast<f32>(Shape::input);
+        out.colour[0][block * kNet + i] = value.real();
+        out.colour[1][block * kNet + i] = value.imag();
+    }
 }
 
 /// Compares the mean power with the median power of the chunk, and the video with the possible levels. Only a small

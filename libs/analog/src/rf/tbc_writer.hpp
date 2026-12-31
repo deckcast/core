@@ -25,10 +25,11 @@ namespace dc::analog::detail {
 /// What a set has.
 struct TbcWriterOptions {
     VideoSystem system{VideoSystem::ntsc};
-    std::string decoder;    ///< The name of the program.
-    bool sound{true};       ///< Write the analogue sound.
-    bool digital{false};    ///< Write the digital track.
-    bool overwrite{false};  ///< Replace files that exist.
+    std::string decoder;      ///< The name of the program.
+    std::string tape_format;  ///< The tape format, for example "VHS". Empty for a LaserDisc.
+    bool sound{true};         ///< Write the analogue sound.
+    bool digital{false};      ///< Write the digital track.
+    bool overwrite{false};    ///< Replace files that exist.
 };
 
 /// Writes the fields of a set in order.
@@ -61,6 +62,7 @@ private:
 
     TbcWriterOptions options_;
     std::ofstream video_;
+    std::ofstream colour_;
     std::ofstream sound_;
     std::ofstream digital_;
     std::unique_ptr<db::Connection> db_;

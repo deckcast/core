@@ -53,6 +53,14 @@ constexpr f64 kDetailMax = 1.5;
 /// The largest error of the bit clock for a digital track, in bits. Noise gives 0.29.
 constexpr f64 kDigitalJitter = 0.2;
 
+/// The weight of a steady burst in the test of a capture. It decides only between two systems with the same lines.
+constexpr f64 kSteadyWeight = 0.1;
+/// A capture with a smaller part of good lines has no known signal.
+constexpr f64 kSmallestPart = 0.5;
+/// The weight of an error of the level of the pulses, and the largest error. The range from blanking to white is 1.
+constexpr f64 kLevelWeight = 0.5;
+constexpr f64 kLargestError = 0.5;
+
 /// Reads the capture as chunks with a guard at each end.
 class ChunkReader {
 public:
@@ -107,19 +115,21 @@ f64 median(std::vector<f64> values) {
 
 /// What a test part gave for one system.
 struct TestResult {
-    f64 good_part{0.0};  ///< The part of the lines with a pulse.
+    f64 good_part{0.0};    ///< The part of the lines with a pulse, times the part of the fields with vertical pulses.
+    f64 level_error{0.0};  ///< The error of the level of the pulses.
+    f64 steadiness{0.0};   ///< The steadiness of the burst of a tape.
     f64 burst{0.0};
     f64 jitter{1.0};
 };
 
-/// Decodes a test part with the standard of one system.
-Result<TestResult> test_system(const std::vector<std::vector<f32>>& parts, VideoSystem system, f64 rate, f64 detail) {
-    const detail::DiscStandard& standard = detail::disc_standard(system);
+/// Decodes a test part with one standard.
+Result<TestResult> test_standard(const std::vector<std::vector<f32>>& parts, const detail::RfStandard& standard,
+                                 f64 rate) {
     auto demodulator = RfDemodulator::create();
     if (!demodulator) {
         return demodulator.error();
     }
-    const RfFilters filters(standard, rate, detail);
+    const RfFilters filters(standard, rate, 0.0);
     const f64 video_rate = rate / BlockShape::video_step;
     FieldFinder finder(standard, video_rate);
     DigitalSlicer slicer(video_rate);
@@ -129,32 +139,41 @@ Result<TestResult> test_system(const std::vector<std::vector<f32>>& parts, Video
         auto chunk = std::make_shared<RfChunk>();
         demodulator.value()->run(parts[i], i * kChunkNet, filters, *chunk);
         finder.push(*chunk, plans);
-        slicer.push(*chunk);
+        if (!standard.tape()) {
+            slicer.push(*chunk);
+        }
         window.chunks.push_back(std::move(chunk));
     }
     finder.finish(plans);
     TestResult out;
-    out.jitter = slicer.jitter();
+    out.level_error = std::abs(finder.level_error());
+    out.jitter = standard.tape() ? 1.0 : slicer.jitter();
     f64 lines = 0.0;
     f64 good = 0.0;
+    f64 found = 0.0;
     std::vector<f64> bursts;
-    FieldRenderer renderer(standard, video_rate);
+    std::vector<f64> steady;
+    const auto renderer = FieldRenderer::create(standard, video_rate);
     RenderedField field;
     for (const FieldPlan& plan : plans) {
-        renderer.run(plan, window, field);
+        renderer->run(plan, window, field);
+        found += plan.found ? 1.0 : 0.0;
+        steady.push_back(field.steadiness);
         lines += static_cast<f64>(plan.lines.size());
         good += plan.good_lines;
         bursts.push_back(field.burst);
     }
-    out.good_part = lines > 0.0 ? good / lines : 0.0;
+    out.good_part = lines > 0.0 ? good / lines * found / static_cast<f64>(plans.size()) : 0.0;
+    out.steadiness = median(std::move(steady));
     out.burst = median(std::move(bursts));
     return out;
 }
 
 /// Reads and tests the part of the source that starts at its place.
 /// @param source   The capture.
-/// @param systems  The systems to test.
-Result<RfFacts> examine_here(RfSource& source, std::span<const VideoSystem> systems) {
+/// @param medium   The medium to test, or no value for all.
+/// @param system   The system to test, or other for all.
+Result<RfFacts> examine_here(RfSource& source, std::optional<RfMedium> medium, VideoSystem system) {
     ChunkReader reader(source);
     if (auto done = reader.start(); !done) {
         return done.error();
@@ -172,24 +191,34 @@ Result<RfFacts> examine_here(RfSource& source, std::span<const VideoSystem> syst
         }
     }
     RfFacts facts;
-    f64 best = 0.5;  // A smaller part of good lines is not a LaserDisc.
+    std::vector<const detail::RfStandard*> standards;
+    for (const detail::RfStandard& one : detail::rf_standards()) {
+        if (medium.value_or(one.medium) == one.medium && (system == VideoSystem::other || system == one.system)) {
+            standards.push_back(&one);
+        }
+    }
+    f64 best = 0.0;
     std::vector<std::future<Result<TestResult>>> tests;
-    for (const VideoSystem system : systems) {
-        tests.push_back(std::async(std::launch::async, [&parts, system, rate = source.sample_rate()] {
-            return test_system(parts, system, rate, 0.0);
+    for (const detail::RfStandard* one : standards) {
+        tests.push_back(std::async(std::launch::async, [&parts, one, rate = source.sample_rate()] {
+            return test_standard(parts, *one, rate);
         }));
     }
-    for (usize i = 0; i < systems.size(); ++i) {
-        const VideoSystem system = systems[i];
+    for (usize i = 0; i < standards.size(); ++i) {
         auto result = tests[i].get();
         if (!result) {
             return result.error();
         }
-        if (result.value().good_part > best) {
-            best = result.value().good_part;
-            facts.system = system;
-            facts.digital = result.value().jitter < kDigitalJitter;
-            facts.detail = corrected_detail(0.0, result.value().burst, detail::TbcLayout::of(system));
+        // NTSC and PAL-M have the same lines. The burst tells which one it is.
+        // VHS and S-VHS have different levels.
+        const TestResult& test = result.value();
+        const f64 score = test.good_part + kSteadyWeight * test.steadiness - kLevelWeight * test.level_error;
+        if (test.good_part > kSmallestPart && test.level_error < kLargestError && score > best) {
+            best = score;
+            facts.medium = standards[i]->medium;
+            facts.system = standards[i]->system;
+            facts.digital = test.jitter < kDigitalJitter;
+            facts.detail = corrected_detail(0.0, test.burst, detail::TbcLayout::of(facts.system));
         }
     }
     return facts;
@@ -199,7 +228,7 @@ Result<RfFacts> examine_here(RfSource& source, std::span<const VideoSystem> syst
 class Pipeline {
 public:
     /// Makes the stages.
-    Pipeline(const detail::DiscStandard& standard, f64 rate, f64 detail, bool fixed_detail, usize threads,
+    Pipeline(const detail::RfStandard& standard, f64 rate, f64 detail, bool fixed_detail, usize threads,
              detail::TbcWriter& writer, RfDecodeReport& report)
         : standard_(standard),
           rate_(rate),
@@ -221,7 +250,7 @@ public:
         }
         demodulators_ = std::move(demodulators).value();
         const auto open = [this]() -> Result<std::unique_ptr<FieldRenderer>> {
-            return std::make_unique<FieldRenderer>(standard_, rate_ / BlockShape::video_step);
+            return FieldRenderer::create(standard_, rate_ / BlockShape::video_step);
         };
         auto renderers = ObjectPool<FieldRenderer>::create({open, {}, {}}, pool_.thread_count());
         if (!renderers) {
@@ -337,8 +366,10 @@ private:
         ++completed_;
         std::vector<FieldPlan> plans;
         finder_.push(*chunk, plans);
-        sound_.push(*chunk);
-        digital_pool_.submit([this, chunk] { slicer_.push(*chunk); });
+        if (!standard_.tape()) {
+            sound_.push(*chunk);
+            digital_pool_.submit([this, chunk] { slicer_.push(*chunk); });
+        }
         window_.chunks.push_back(std::move(chunk));
         if (auto done = add_fields(std::move(plans)); !done) {
             return done;
@@ -361,13 +392,15 @@ private:
             }
             Work work;
             work.chunk = completed_;
-            if (first_field_) {
+            if (first_field_ && !standard_.tape()) {
                 // The T-values before the first field do not belong to the set.
                 take_digital(plan.lines.front());
                 first_field_ = false;
             }
-            sound_.run(plan.lines, rows, work.sound);
-            work.digital = take_digital(plan.lines[rows]);
+            if (!standard_.tape()) {
+                sound_.run(plan.lines, rows, work.sound);
+                work.digital = take_digital(plan.lines[rows]);
+            }
             work.field = pool_.submit([this, plan = std::move(plan), window = window_] {
                 auto field = std::make_unique<RenderedField>();
                 if (const auto renderer = renderers_->acquire(kNoWait)) {
@@ -410,10 +443,10 @@ private:
         report_.dropouts += field->dropouts.size();
         noises_.push_back(field->noise);
         bursts_.emplace_back(work.chunk, field->burst);
-        return writer_.write(*field, work.sound, work.digital.get());
+        return writer_.write(*field, work.sound, work.digital.valid() ? work.digital.get() : std::vector<u8>());
     }
 
-    const detail::DiscStandard& standard_;
+    const detail::RfStandard& standard_;
     f64 rate_;
     f64 detail_;
     f64 older_detail_{0.0};  // The boost of the group before the last one.
@@ -441,22 +474,33 @@ private:
     ThreadPool pool_;
 };
 
-}  // namespace
-
-/// Tests the middle of the capture. A capture often starts before the disc has its speed.
-Result<RfFacts> examine_rf(RfSource& source) {
+/// Tests the middle of the capture, because the start can have no signal.
+/// @param medium  The medium to test, or no value for all.
+/// @param system  The system to test, or other for all.
+Result<RfFacts> examine_middle(RfSource& source, std::optional<RfMedium> medium, VideoSystem system) {
     const u64 needed = (kTestChunks + 1) * kChunkNet;
     const u64 start = source.samples() > needed ? (source.samples() - needed) / 2 : 0;
     if (auto done = source.seek(start); !done) {
         return done.error();
     }
-    constexpr std::array kBoth{VideoSystem::ntsc, VideoSystem::pal};
-    return examine_here(source, kBoth);
+    return examine_here(source, medium, system);
+}
+
+}  // namespace
+
+/// Gives a fixed text.
+const char* to_string(RfMedium medium) noexcept {
+    return medium == RfMedium::vhs ? "VHS" : medium == RfMedium::svhs ? "S-VHS" : "LaserDisc";
+}
+
+/// Tests all the formats.
+Result<RfFacts> examine_rf(RfSource& source) {
+    return examine_middle(source, std::nullopt, VideoSystem::other);
 }
 
 /// Reads chunks and gives them to the stages.
 Result<RfDecodeReport> RfDecode::execute(const JobControl& control) {
-    auto examined = examine_rf(source_);
+    auto examined = examine_middle(source_, options_.medium, options_.system);
     if (!examined) {
         return examined.error();
     }
@@ -464,8 +508,14 @@ Result<RfDecodeReport> RfDecode::execute(const JobControl& control) {
     if (options_.system != VideoSystem::other) {
         facts.system = options_.system;
     }
-    if (facts.system != VideoSystem::ntsc && facts.system != VideoSystem::pal) {
-        return fail(ErrorCode::unsupported, "The capture has no NTSC or PAL LaserDisc signal");
+    facts.medium = options_.medium.value_or(facts.medium);
+    const detail::RfStandard* const known = detail::find_standard(facts.medium, facts.system);
+    if (known == nullptr) {
+        return fail(ErrorCode::unsupported, "The capture has no signal of a LaserDisc, a VHS tape or an S-VHS tape");
+    }
+    detail::RfStandard standard = *known;
+    if (options_.long_play) {
+        standard.colour.burst_boost = 1.0;
     }
     const f64 rate = source_.sample_rate();
     const auto first = static_cast<u64>(std::max(0.0, options_.start) * rate);
@@ -481,7 +531,7 @@ Result<RfDecodeReport> RfDecode::execute(const JobControl& control) {
     if (auto done = source_.seek(first); !done) {
         return done.error();
     }
-    auto start = examine_here(source_, std::span(&facts.system, 1));
+    auto start = examine_here(source_, facts.medium, facts.system);
     if (!start) {
         return start.error();
     }
@@ -492,12 +542,15 @@ Result<RfDecodeReport> RfDecode::execute(const JobControl& control) {
     }
 
     RfDecodeReport report;
+    report.medium = facts.medium;
     report.system = facts.system;
-    report.digital = options_.digital && (facts.digital || start.value().digital);
+    report.sound = options_.sound && !standard.tape();
+    report.digital = !standard.tape() && options_.digital && (facts.digital || start.value().digital);
     detail::TbcWriterOptions settings;
     settings.system = facts.system;
     settings.decoder = options_.decoder;
-    settings.sound = options_.sound;
+    settings.tape_format = standard.tape() ? to_string(facts.medium) : "";
+    settings.sound = report.sound;
     settings.digital = report.digital;
     settings.overwrite = options_.overwrite;
     auto created = detail::TbcWriter::create(base_, settings, outputs());
@@ -507,8 +560,9 @@ Result<RfDecodeReport> RfDecode::execute(const JobControl& control) {
     const auto writer = std::move(created).value();
     const usize threads =
         options_.threads != 0 ? options_.threads : std::max<usize>(1, std::thread::hardware_concurrency());
-    Pipeline pipeline(detail::disc_standard(facts.system), rate, detail, options_.detail.has_value(), threads, *writer,
-                      report);
+    // The burst of a tape does not show the loss of detail, because the colour has its own carrier.
+    Pipeline pipeline(standard, rate, standard.tape() ? 0.0 : detail, options_.detail.has_value() || standard.tape(),
+                      threads, *writer, report);
     if (auto done = pipeline.prepare(); !done) {
         return done.error();
     }

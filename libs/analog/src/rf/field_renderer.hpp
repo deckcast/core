@@ -64,27 +64,41 @@ struct TbcLayout {
     f64 burst_level{0.0};  ///< The amplitude of a correct burst, when the range from blanking to white is 1.
 };
 
+/// Reads a signal at places with an equal distance, with a filter that is almost exact.
+/// @param signal  The signal.
+/// @param start   The first place, in samples of the signal.
+/// @param step    The distance of the places.
+/// @param out     Gets the values.
+void interpolate(std::span<const f32> signal, f64 start, f64 step, std::span<f32> out) noexcept;
+
 /// A field that is ready for the files.
 struct RenderedField {
     bool first{true};
     bool found{true};
     u32 good_lines{0};
     u64 place{0};                   ///< The first sample of the field in the capture.
+    f64 steadiness{0.0};            ///< How equal the phase of the burst of a tape is on all lines, from 0 to 1.
     f64 burst{0.0};                 ///< The amplitude of the burst, or 0 when the field has none.
     f64 noise{0.0};                 ///< The noise of the blanking level, when the range from blanking to white is 1.
     FieldCodes codes{};             ///< The codes of lines 16 to 18.
     std::vector<u16> samples;       ///< The rows of the field.
+    std::vector<u16> colour;        ///< The colour of a tape, around 32768. Empty for a disc.
     std::vector<Dropout> dropouts;  ///< The weak parts. Dropout::row is the row in the field.
     std::vector<f64> lines;         ///< The corrected start of each row, in video samples of the capture.
 };
 
-/// Makes the samples of fields. Each thread has its own object.
+/// Makes the samples of fields. The subclasses do the steps that depend on the medium. Each thread has its own object.
 class FieldRenderer {
 public:
-    /// Makes a renderer.
-    /// @param standard    The numbers of the system.
+    /// Makes the renderer for a format.
+    /// @param standard    The numbers of the format.
     /// @param video_rate  The samples of the video in a second.
-    FieldRenderer(const DiscStandard& standard, f64 video_rate);
+    [[nodiscard]] static std::unique_ptr<FieldRenderer> create(const RfStandard& standard, f64 video_rate);
+
+    /// Permits a delete with a pointer to this class.
+    virtual ~FieldRenderer() = default;
+    FieldRenderer(const FieldRenderer&) = delete;
+    FieldRenderer& operator=(const FieldRenderer&) = delete;
 
     /// Makes a field.
     /// @param plan    The place of the lines.
@@ -92,23 +106,45 @@ public:
     /// @param out     Gets the field. Its memory is used again.
     void run(const FieldPlan& plan, const ChunkWindow& window, RenderedField& out);
 
-private:
-    /// Measures the burst of each line and corrects the starts of the lines with its phase.
-    void lock_to_burst(RenderedField& out);
-    /// Measures the blanking level and its noise.
-    [[nodiscard]] f32 measure_blanking(const RenderedField& out, f64& noise) const;
-    /// Makes the samples of one row as levels in row_.
-    void resample_row(const RenderedField& out, usize row);
-    /// Changes the weak parts of the carrier to parts of rows.
-    void add_dropouts(const ChunkWindow& window, RenderedField& out) const;
+protected:
+    /// The video levels of a field.
+    struct Levels {
+        f32 blanking{0.0F};
+        f32 gain{1.0F};  ///< The factor that makes the range from the pulses to blanking correct.
+    };
 
-    const DiscStandard& standard_;
+    /// Keeps the numbers.
+    FieldRenderer(const RfStandard& standard, f64 video_rate);
+
+    /// Corrects the starts of the lines. The video of the field is in signal_.
+    virtual void correct_lines(RenderedField& out) = 0;
+    /// Measures the levels and the noise of the field.
+    [[nodiscard]] virtual Levels measure_levels(RenderedField& out) const = 0;
+    /// Does the work that needs the lines, after the rows are ready.
+    virtual void finish(const ChunkWindow& window, RenderedField& out) = 0;
+    /// Examines a row that is ready. Its levels are in row_, with blanking at 0.
+    virtual void examine_row(u32 row, RenderedField& out) const = 0;
+
+    /// Measures the mean level and the noise in the same part of each line.
+    /// @param out     Has the lines.
+    /// @param from    The start of the part, in seconds from the start of the line. It can be negative.
+    /// @param length  The length in seconds.
+    /// @param noise   Gets the noise.
+    [[nodiscard]] f64 measure_part(const RenderedField& out, f64 from, f64 length, f64& noise) const;
+
+    const RfStandard& standard_;
     const TbcLayout& layout_;
     FieldShape shape_;
     f64 rate_;
     s64 origin_{0};            // The video sample of signal_[0].
     std::vector<f32> signal_;  // The video of the field.
     std::vector<f32> row_;
+
+private:
+    /// Makes the samples of one row as levels in row_.
+    void resample_row(const RenderedField& out, usize row);
+    /// Changes the weak parts of the carrier to parts of rows.
+    void add_dropouts(const ChunkWindow& window, RenderedField& out) const;
 };
 
 }  // namespace dc::analog::detail
