@@ -301,8 +301,9 @@ inline std::complex<f64> tape_colour_level(const DiscShape& shape, const TapeOpt
     std::complex<f64> uv;
     if (x > 5.0e-6 && x < 8.5e-6) {
         const f64 boost = pal || options.long_play ? 1.0 : 2.0;
-        const f64 start = pal ? 5.6e-6 : 5.3e-6;
-        const f64 size = boost * shape.burst * edge(x - start) * edge(start + 2.4e-6 - x);
+        const f64 start = options.system == VideoSystem::pal_m ? 5.8e-6 : pal ? 5.6e-6 : 5.3e-6;
+        const f64 length = (options.system == VideoSystem::pal ? 10.0 : 9.0) / shape.subcarrier;
+        const f64 size = boost * shape.burst * edge(x - start) * edge(start + length - x);
         uv = size * (pal ? std::polar(1.0, 0.375 * kTurn) : std::complex<f64>(-1.0));
     }
     const f64 across = (x - 11.0e-6) / 50.0e-6;

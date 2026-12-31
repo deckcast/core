@@ -133,12 +133,13 @@ private:
 };
 
 /// The layout of NTSC: 910 samples in a line.
-constexpr TbcLayout kNtsc{910, 315.0e6 / 88.0, 74, 110, 134, 894, 240.0 * 64.0, 282.0 * 64.0, 800.0 * 64.0, 0.2};
+constexpr TbcLayout kNtsc{910, 315.0e6 / 88.0, 74, 110, 134, 894, 240.0 * 64.0, 282.0 * 64.0, 800.0 * 64.0, 0.2, 9.0};
 /// The layout of PAL-M: 909 samples in a line.
-constexpr TbcLayout kPalM{909, 227.25 * 4.5e6 / 286.0, 83,           115,          134,
-                          894, 240.0 * 64.0,           282.0 * 64.0, 800.0 * 64.0, 0.2};
+constexpr TbcLayout kPalM{909,          227.25 * 4.5e6 / 286.0, 83,           115, 134, 894,
+                          240.0 * 64.0, 282.0 * 64.0,           800.0 * 64.0, 0.2, 9.0};
 /// The layout of PAL: 1135 samples in a line.
-constexpr TbcLayout kPal{1135, 4433618.75, 98, 138, 185, 1107, 256.0 * 64.0, 256.0 * 64.0, 844.0 * 64.0, 3.0 / 14.0};
+constexpr TbcLayout kPal{1135,         4433618.75,   98,           138,        185, 1107,
+                         256.0 * 64.0, 256.0 * 64.0, 844.0 * 64.0, 3.0 / 14.0, 10.0};
 
 /// The burst has the same phase in each line of NTSC. In PAL the phase changes between two values, one for the even and
 /// one for the odd lines. The difference of the phase of a line from the usual phase is a time error of that line.

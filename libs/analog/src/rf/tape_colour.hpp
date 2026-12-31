@@ -32,6 +32,13 @@ public:
 private:
     using Phasor = std::complex<f32>;
 
+    /// The size of the burst in all rows.
+    struct BurstSize {
+        f64 amplitude{0.0};   ///< The size that the recorder made.
+        f64 mean{0.0};        ///< The mean of the samples in the middle of the burst.
+        f64 same_phase{0.0};  ///< The part that has the same phase on all rows.
+    };
+
     /// Reads the colour signal at the places of the samples of each row, and moves its carrier to 0 Hz.
     void read_rows(const ChunkWindow& window, const RenderedField& out);
     /// Measures the burst of each row.
@@ -41,10 +48,13 @@ private:
     f64 remove_turns();
     /// Calculates the number that corrects the phase of each row, from the bursts of the rows around it.
     void find_references();
+    /// Measures the size of the burst, after the correction of the phase.
+    [[nodiscard]] BurstSize measure_size() const;
     /// Mixes each row with its neighbours, and moves it to the colour subcarrier.
-    /// @param gain  The factor for the level.
-    /// @param out   Gets the samples.
-    void write_rows(f64 gain, RenderedField& out) const;
+    /// @param gain        The factor for the level of the picture.
+    /// @param burst_gain  The factor for the level of the burst.
+    /// @param out         Gets the samples.
+    void write_rows(f64 gain, f64 burst_gain, RenderedField& out) const;
 
     const RfStandard& standard_;
     const TbcLayout& layout_;

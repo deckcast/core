@@ -70,7 +70,7 @@ A tape has the luma on a carrier, as a disc has. The colour is on a second carri
 - **Radio signal.** The heads lose a part of the high frequencies. The decoder makes the radio signal stronger with the power 0.75 of the frequency. This value gave the smallest noise and the smallest number of dropouts with six tapes.
 - **Change of the heads.** Some lines before the vertical pulses, the signal comes from the other head and the lines can jump. After two lines without a pulse, `FieldFinder` looks for the next pulse in a larger range.
 - **Speed LP.** An NTSC recorder makes the burst two times stronger, but not in LP. The signal does not show the difference between LP and EP, so `RfDecodeOptions::long_play` is a setting. Without it, the colours of an LP tape are too strong.
-- **Colour.** The recorder turns the phase of the colour by a quarter from line to line. `TapeColour` finds the direction from the burst and removes the turn. The bursts of nine lines correct the phase of each line. The mean of three lines then removes the colour of the tracks at each side.
+- **Colour.** The recorder turns the phase of the colour by a quarter from line to line. `TapeColour` finds the direction from the burst and removes the turn. The bursts of nine lines correct the phase of each line. The mean of three lines then removes the colour of the tracks at each side. The sum of the samples of the burst gives the colour strength, because the filter makes the burst longer but does not change its sum.
 
 ### Vector instructions
 

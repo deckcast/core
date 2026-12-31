@@ -24,13 +24,17 @@ constexpr usize kLastRows = 12;
 constexpr usize kReach = 4;
 /// A burst with a smaller part of the usual size does not correct the phase.
 constexpr f32 kWeakBurst = 0.3F;
+/// The samples at each end of the burst that do not have its full size.
+constexpr usize kBurstEdge = 6;
 /// The smallest steadiness of the burst for a picture with colour.
 constexpr f64 kSteady = 0.25;
 /// The smallest part of the burst that has the same phase on all rows after the correction. The tapes with colour had
 /// more than 0.78, and a MESECAM tape had less than 0.37.
 constexpr f64 kSamePhase = 0.6;
 /// The smallest burst for a picture with colour, against the sum of the noise in all rows.
-constexpr f32 kSmallestBurst = 1.0e-4F;
+constexpr f64 kSmallestBurst = 1.0e-4;
+/// The samples before and after the burst that have a part of it, because the filter of the colour makes it longer.
+constexpr usize kBurstMargin = 14;
 
 /// Gives a complex number of size 1.
 /// @param cycles  The angle in cycles.
@@ -95,20 +99,12 @@ void TapeColour::run(const ChunkWindow& window, RenderedField& out) {
         return;
     }
     find_references();
-    std::complex<f64> even;
-    std::complex<f64> odd;
-    f64 sizes = 0.0;
-    for (usize row = kFirstBurst; row + kLastRows < rows_; ++row) {
-        sizes += static_cast<f64>(std::abs(bursts_[row]));
-        (row % 2 == 0 ? even : odd) += std::complex<f64>(bursts_[row] * references_[row]);
-    }
-    const f64 sum = std::abs(even) + std::abs(odd);
-    const f64 size = sum / static_cast<f64>(rows_ - kFirstBurst - kLastRows);
-    if (size < static_cast<f64>(kSmallestBurst) || sum < kSamePhase * sizes) {
+    const BurstSize size = measure_size();
+    if (size.mean < kSmallestBurst || size.same_phase < kSamePhase) {
         return;
     }
     out.burst = layout_.burst_level;
-    write_rows(layout_.burst_level / size, out);
+    write_rows(layout_.burst_level / size.amplitude, layout_.burst_level / size.mean, out);
 }
 
 /// The carrier is a whole number of cycles in a line, or 1/8 of a cycle more. The recorder made it with a mixer whose
@@ -150,8 +146,8 @@ void TapeColour::read_rows(const ChunkWindow& window, const RenderedField& out) 
 /// Uses the mean of the samples in the burst. Its edges are not steady.
 void TapeColour::measure_bursts() {
     bursts_.assign(rows_, Phasor());
-    const usize from = layout_.burst_start + 4;
-    const usize to = layout_.burst_end - 2;
+    const usize from = layout_.burst_start + kBurstEdge;
+    const usize to = layout_.burst_end - kBurstEdge;
     for (usize row = 0; row < rows_; ++row) {
         Phasor sum;
         for (usize x = from; x < to; ++x) {
@@ -232,13 +228,35 @@ void TapeColour::find_references() {
     }
 }
 
+/// The filter of the colour makes the burst longer and lower, but the sum of its samples stays the same. The standards
+/// give the length, so the sum gives the correct size.
+TapeColour::BurstSize TapeColour::measure_size() const {
+    std::array<std::complex<f64>, 2> means{};
+    std::array<std::complex<f64>, 2> sums{};
+    f64 sizes = 0.0;
+    for (usize row = kFirstBurst; row + kLastRows < rows_; ++row) {
+        Phasor sum;
+        for (usize x = layout_.burst_start - kBurstMargin; x < layout_.burst_end + kBurstMargin; ++x) {
+            sum += Phasor(real_[row * layout_.width + x], imag_[row * layout_.width + x]);
+        }
+        // In PAL, the burst has a different phase on each second row.
+        sums[row % 2] += std::complex<f64>(sum * turns_[row] * references_[row]);
+        means[row % 2] += std::complex<f64>(bursts_[row] * references_[row]);
+        sizes += static_cast<f64>(std::abs(bursts_[row]));
+    }
+    const auto rows = static_cast<f64>(rows_ - kFirstBurst - kLastRows);
+    const f64 mean = std::abs(means[0]) + std::abs(means[1]);
+    const f64 length = 4.0 * layout_.burst_cycles;
+    return {(std::abs(sums[0]) + std::abs(sums[1])) / rows / length, mean / rows, sizes > 0.0 ? mean / sizes : 0.0};
+}
+
 /// The colour of the tracks beside the track has the opposite sign on the next line of NTSC, and on the second line
 /// after it in PAL. The weights 1, 2 and 1 remove it and do not move the colour up or down.
-void TapeColour::write_rows(f64 gain, RenderedField& out) const {
+void TapeColour::write_rows(f64 gain, f64 burst_gain, RenderedField& out) const {
     const usize width = layout_.width;
     const usize distance = standard_.colour.quarter_turns ? 1 : 2;
     const f64 cycles = traits_of(standard_.system).cycles_per_line;
-    const f64 level = gain * (layout_.white - layout_.blanking);
+    const f64 range = layout_.white - layout_.blanking;
     const usize burst_end = layout_.burst_end + 4U;
     // The rows have a rest of up to three samples that no group of four has. The buffers have place for it.
     std::vector<f32> sum(width + 3);
@@ -268,8 +286,8 @@ void TapeColour::write_rows(f64 gain, RenderedField& out) const {
                 to[x] = static_cast<u16>(static_cast<s32>(std::clamp(sum[x] * factor + 32768.5F, 0.0F, 65535.0F)));
             }
         };
-        write(0, burst_end, level);
-        write(burst_end, width, level * standard_.colour.burst_boost);
+        write(0, burst_end, range * burst_gain);
+        write(burst_end, width, range * gain * standard_.colour.burst_boost);
     }
 }
 

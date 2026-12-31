@@ -58,10 +58,11 @@ struct TbcLayout {
     u32 burst_end{0};
     u32 active_start{0};
     u32 active_end{0};
-    f64 blanking{0.0};     ///< The number of the blanking level.
-    f64 black{0.0};        ///< The number of black. It is above the blanking level for NTSC.
-    f64 white{0.0};        ///< The number of white.
-    f64 burst_level{0.0};  ///< The amplitude of a correct burst, when the range from blanking to white is 1.
+    f64 blanking{0.0};      ///< The number of the blanking level.
+    f64 black{0.0};         ///< The number of black. It is above the blanking level for NTSC.
+    f64 white{0.0};         ///< The number of white.
+    f64 burst_level{0.0};   ///< The amplitude of a correct burst, when the range from blanking to white is 1.
+    f64 burst_cycles{0.0};  ///< The length of a correct burst, in cycles of the subcarrier.
 };
 
 /// Reads a signal at places with an equal distance, with a filter that is almost exact.

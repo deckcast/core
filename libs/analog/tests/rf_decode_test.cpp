@@ -235,13 +235,19 @@ protected:
         EXPECT_GT(report.burst_steadiness, 0.98);
         std::vector<u8> rgba;
         to_rgba(picture, rgba);
+        constexpr usize kPixels = 32;
         for (const u32 y : {60U, 61U, 300U, 301U, decoder.height() - 60U}) {
             for (usize bar = 0; bar < kBars.size(); ++bar) {
                 const f64 time = 11.0e-6 + 50.0e-6 * (static_cast<f64>(bar) + 0.5) / kBars.size();
                 const auto x = static_cast<usize>((time * info.sample_rate - info.active_start) * decoder.width() /
                                                   (info.active_end - info.active_start));
                 for (usize i = 0; i < 3; ++i) {
-                    EXPECT_NEAR(rgba[4 * (y * decoder.width() + x) + i], 255.0 * kBars[bar][i], accuracy)
+                    // The mean of some pixels has less noise than one pixel.
+                    f64 sum = 0.0;
+                    for (usize k = 0; k < kPixels; ++k) {
+                        sum += rgba[4 * (y * decoder.width() + x + k - kPixels / 2) + i];
+                    }
+                    EXPECT_NEAR(sum / kPixels, 255.0 * kBars[bar][i], accuracy)
                         << "row " << y << " bar " << bar << " part " << i;
                 }
             }
