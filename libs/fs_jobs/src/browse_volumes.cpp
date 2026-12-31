@@ -4,6 +4,7 @@
 #include "browse_volumes.hpp"
 
 #include <deckcast/formats/akai_sample.hpp>
+#include <deckcast/formats/cmi_voice.hpp>
 #include <deckcast/formats/ensoniq_instrument.hpp>
 #include <deckcast/fs/akai.hpp>
 #include <deckcast/fs/archive.hpp>
@@ -252,6 +253,21 @@ std::unique_ptr<formats::SampleBank> open_akai_bank(fs::Volume& volume, const fs
         return nullptr;
     }
     return std::make_unique<formats::AkaiSample>(std::move(sample.value()));
+}
+
+/// Reads a file with the size and the suffix of a voice.
+std::unique_ptr<formats::SampleBank> open_cmi_bank(fs::Volume& volume, const fs::Entry& file) {
+    constexpr std::string_view kSuffix = ".VC";
+    if (file.folder || file.size != formats::kCmiVoiceBytes || !file.name.ends_with(kSuffix)) {
+        return nullptr;
+    }
+    std::vector<u8> data(formats::kCmiVoiceBytes);
+    auto n = volume.read(file, 0, data);
+    if (!n.ok() || n.value() != data.size()) {
+        return nullptr;
+    }
+    auto voice = formats::open_cmi_voice(data, file.name.substr(0, file.name.size() - kSuffix.size()));
+    return voice.ok() ? std::make_unique<formats::CmiVoice>(std::move(voice.value())) : nullptr;
 }
 
 }  // namespace dc::fs_jobs::detail

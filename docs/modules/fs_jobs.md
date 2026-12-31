@@ -113,6 +113,9 @@ if (browser.ok()) {
 - The browser has no code for disc drives. To browse a disc in a drive, give `open_source_browser()` a source that reads the drive. The source must own the drive.
 - Use one browser from one thread at a time. Run `extract()` and `find_recoverable()` on a worker thread.
 
+- A sampler disk shows each sound as a WAV file. The "smpl" chunk of the file holds the loop and the root key (`add_wav_sampler_chunk()`). `read_wav_sampler_chunk()` reads them back. A sound without a loop at middle C has no chunk.
+- A Fairlight CMI disk opens from a raw image, an ImageDisk file (.imd) or an HFE file. A voice file (.vc) also opens alone.
+
 The browser can open ZIP, 7z, RAR and similar archives only when the build has libarchive.
 
 | Source file | Contents |

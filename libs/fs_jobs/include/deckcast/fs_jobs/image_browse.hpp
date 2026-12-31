@@ -60,6 +60,8 @@ enum class BrowseFileSystem {
     amiga,       ///< An Amiga disk (OFS or FFS), as in an ADF image or a flux dump of an Amiga floppy.
     apple2,      ///< An Apple II disk (DOS 3.3 or ProDOS), as in a DSK, DO, PO or 2MG image.
     adfs,        ///< An Acorn ADFS disk (BBC Micro, Archimedes, RISC OS), as in an ADF or ADL image.
+    qdos,        ///< The floppy of a Fairlight CMI Series I, II or IIx (QDOS).
+    cmi_voice,   ///< One voice file (.VC) of a Fairlight CMI, shown as a WAV file.
     sp12,        ///< The sounds of an E-mu SP-12 disk (a D64 image), shown as WAV files.
     archive,     ///< The files of an archive (ZIP, 7z, RAR, TAR, MacBinary, BinHex and more; see fs::open_archive()).
     iso1999,     ///< The long names of an ISO 9660:1999 volume (the enhanced volume descriptor).
@@ -302,14 +304,21 @@ private:
                                                                                     const BrowseOptions& options);
 
     /// Opens a floppy disk image that is not a plain file of sectors: an HFE file, a KryoFlux dump, an SCP file, a
-    /// PC-98 image (D88, FDI or HDM), an Atari ST MSA file or a GKH image (decoded to their sectors), an Ensoniq EFE
-    /// file, a Commodore 1541 image (D64) or a CP/M disk image. It gives not_found when the file is none of these.
+    /// PC-98 image (D88, FDI or HDM), an Atari ST MSA file, a GKH image or an ImageDisk file (decoded to their
+    /// sectors), an Ensoniq EFE file, a Fairlight CMI disk or voice, a Commodore 1541 image (D64) or a CP/M disk image.
+    /// It gives not_found when the file is none of these.
     [[nodiscard]] static Result<std::unique_ptr<ImageBrowser>> open_floppy_browser(const std::filesystem::path& image,
                                                                                    const BrowseOptions& options);
 
     /// Opens an EFE file (the Giebler image of one Ensoniq file) of an instrument as a folder of WAV files. It gives
     /// not_found for a file without an EFE header and unsupported for an EFE file of another type.
     [[nodiscard]] static Result<std::unique_ptr<ImageBrowser>> open_efe_browser(const std::filesystem::path& image);
+    /// Opens the image of a Fairlight CMI disk, or a voice file (.vc) of a CMI as a folder with one WAV file. It gives
+    /// not_found for any other file.
+    [[nodiscard]] static Result<std::unique_ptr<ImageBrowser>> open_cmi_browser(const std::filesystem::path& image);
+    /// Makes the browser of a floppy image that holds one volume. The caller gives it its volume.
+    [[nodiscard]] static std::unique_ptr<ImageBrowser> make_floppy_browser(BrowseFileSystem file_system,
+                                                                           std::string label, u64 bytes);
     /// Opens a CP/M disk image (see open_floppy_browser()). It gives not_found when the file is not one.
     [[nodiscard]] static Result<std::unique_ptr<ImageBrowser>> open_cpm_browser(const std::filesystem::path& image);
     /// Opens an Apple II disk image (DOS 3.3 or ProDOS). It gives not_found for a file that is not one.

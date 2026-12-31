@@ -42,7 +42,7 @@ inline u8 akai_code(char c) {
 /// The layout of a test Akai disk.
 enum class AkaiTestLayout {
     s900,   ///< 4 system blocks, ASCII names, directory at 0.
-    s1000,  ///< 5 system blocks, Akai code names, directory at 0.
+    s1000,  ///< 4 system blocks (5 on a high density disk), Akai code names, directory at 0.
     s3000,  ///< 17 system blocks, Akai code names, directory at 1400h.
 };
 
@@ -55,7 +55,7 @@ inline std::vector<u8> make_akai_disk(AkaiTestLayout layout, const std::vector<A
     const usize blocks = high ? 1600 : 800;
     std::vector<u8> img(blocks * kBlock, 0);
     const u32 end_mark = s1000 ? 0xC000 : 0x8000;
-    const u32 system = layout == AkaiTestLayout::s900 ? 4 : (layout == AkaiTestLayout::s1000 ? 5 : 17);
+    const u32 system = layout == AkaiTestLayout::s900 ? 4 : (layout == AkaiTestLayout::s3000 ? 17 : (high ? 5 : 4));
     const usize dir_at = layout == AkaiTestLayout::s3000 ? 0x1400 : 0;
     if (s1000) {
         for (u32 b = 0; b < system; ++b) {

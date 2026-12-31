@@ -24,6 +24,7 @@ struct SampleInfo {
     bool loop{false};    ///< The loop is on.
     u64 loop_start{0};   ///< The first frame of the loop.
     u64 loop_end{0};     ///< The last frame of the loop.
+    u8 root_key{60};     ///< The MIDI key that plays the sample at its own pitch and rate (60 is middle C).
 };
 
 /// One sample of a bank.

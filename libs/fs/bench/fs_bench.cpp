@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 The DeckCast authors
 #include <deckcast/fs/adfs.hpp>
+#include <deckcast/fs/akai.hpp>
 #include <deckcast/fs/alcohol.hpp>
 #include <deckcast/fs/amiga.hpp>
 #include <deckcast/fs/amiga_track.hpp>
@@ -26,6 +27,7 @@
 #include <deckcast/fs/hfe.hpp>
 #include <deckcast/fs/hfs.hpp>
 #include <deckcast/fs/hfsplus.hpp>
+#include <deckcast/fs/imd.hpp>
 #include <deckcast/fs/iso9660.hpp>
 #include <deckcast/fs/iso_builder.hpp>
 #include <deckcast/fs/isobuster.hpp>
@@ -40,6 +42,7 @@
 #include <deckcast/fs/pc98.hpp>
 #include <deckcast/fs/photo_cd.hpp>
 #include <deckcast/fs/photo_cd_writer.hpp>
+#include <deckcast/fs/qdos.hpp>
 #include <deckcast/fs/raw_image.hpp>
 #include <deckcast/fs/recover.hpp>
 #include <deckcast/fs/removable_drive.hpp>
@@ -83,6 +86,7 @@
 #include "../tests/hfe_writer.hpp"
 #include "../tests/hfs_image.hpp"
 #include "../tests/hfsplus_image.hpp"
+#include "../tests/imd_writer.hpp"
 #include "../tests/iso_builder.hpp"
 #include "../tests/sacd_image.hpp"
 #include "../tests/squashfs_writer.hpp"
@@ -592,6 +596,109 @@ void BM_EnsoniqRead(benchmark::State& state) {
     state.SetBytesProcessed(bytes);
 }
 BENCHMARK(BM_EnsoniqRead);
+
+/// Makes new images in a loop and counts their bytes.
+/// @param make Gives the result of one image maker.
+template <class Make>
+void run_image_maker(benchmark::State& state, const Make& make) {
+    s64 bytes = 0;
+    for (auto _ : state) {
+        auto image = make();
+        if (!image.ok()) {
+            state.SkipWithError(image.error().message.c_str());
+            break;
+        }
+        benchmark::DoNotOptimize(image.value().data());
+        bytes += static_cast<s64>(image.value().size());
+    }
+    state.SetBytesProcessed(bytes);
+}
+
+/// Gives files with the names "FILE0", "FILE1" and so on for an image maker.
+/// @param fill Sets the type of one file.
+template <class File, class Fill>
+std::vector<File> bench_files(usize count, usize size, const Fill& fill) {
+    std::vector<File> files(count);
+    for (usize i = 0; i < count; ++i) {
+        files[i].name = "FILE" + std::to_string(i);
+        files[i].data.assign(size, static_cast<u8>(i + 1));
+        fill(files[i]);
+    }
+    return files;
+}
+
+/// Gives 20 files with the size of a voice, which fill most of a two-sided Fairlight CMI disk.
+std::vector<dc::fs::QdosNewFile> qdos_bench_files() {
+    return bench_files<dc::fs::QdosNewFile>(20, 21888, [](auto& file) { file.suffix = "VC"; });
+}
+
+/// Makes a two-sided Fairlight CMI disk with 20 voices.
+void BM_QdosMake(benchmark::State& state) {
+    run_image_maker(state, [files = qdos_bench_files()] { return dc::fs::make_qdos_image(files); });
+}
+BENCHMARK(BM_QdosMake);
+
+/// Makes a high density Akai S1000 floppy with 40 samples of 32 KiB.
+void BM_AkaiMake(benchmark::State& state) {
+    const auto files =
+        bench_files<dc::fs::AkaiNewFile>(40, 32 << 10, [](auto& file) { file.type = dc::fs::kAkaiS1000Sample; });
+    run_image_maker(state, [&] { return dc::fs::make_akai_image(dc::fs::AkaiFamily::s1000, true, files, "BENCH"); });
+}
+BENCHMARK(BM_AkaiMake);
+
+/// Makes a high density Ensoniq floppy with 30 instruments of 48 KiB.
+void BM_EnsoniqMake(benchmark::State& state) {
+    const auto files = bench_files<dc::fs::EnsoniqNewFile>(30, 48 << 10, [](auto& file) { file.type = 3; });
+    run_image_maker(state, [&] { return dc::fs::make_ensoniq_image(files, "BENCH", true); });
+}
+BENCHMARK(BM_EnsoniqMake);
+
+/// Opens a Fairlight CMI disk with 20 voices (the check of the disk and the directory) and reads all the files.
+void BM_QdosOpenRead(benchmark::State& state) {
+    dc::fs::MemorySource source(dc::fs::make_qdos_image(qdos_bench_files()).value(), dc::fs::kQdosSectorBytes);
+    std::vector<u8> buffer(21888);
+    s64 bytes = 0;
+    for (auto _ : state) {
+        auto volume = dc::fs::open_qdos(source);
+        if (!dc::fs::has_qdos(source) || !volume.ok()) {
+            state.SkipWithError("the disk does not open");
+            break;
+        }
+        const auto files = volume.value().list(volume.value().root()).value();
+        for (const auto& file : files) {
+            bytes += static_cast<s64>(volume.value().read(file, 0, buffer).value());
+        }
+        benchmark::DoNotOptimize(buffer.data());
+    }
+    state.SetBytesProcessed(bytes);
+}
+BENCHMARK(BM_QdosOpenRead);
+
+/// Decodes an ImageDisk file of a two-sided 8-inch disk (77 cylinders, 26 sectors of 128 bytes) into a flat image.
+void BM_ImdDecode(benchmark::State& state) {
+    const auto file = dc::fs::test::build_imd({}, dc::fs::make_qdos_image(qdos_bench_files()).value());
+    run_image_maker(state, [&]() -> dc::Result<std::vector<u8>> {
+        auto disk = dc::fs::decode_imd(file);
+        return disk.ok() ? dc::Result<std::vector<u8>>(std::move(disk.value().image)) : disk.error();
+    });
+}
+BENCHMARK(BM_ImdDecode);
+
+/// Decodes the FM tracks of an HFE file of a two-sided 8-inch disk, where the file has two times the cell rate.
+void BM_HfeDecodeFm(benchmark::State& state) {
+    dc::fs::test::HfeLayout layout;
+    layout.cylinders = 77;
+    layout.sectors = 26;
+    layout.size_code = 0;
+    layout.fm = true;
+    layout.wide_cells = true;
+    const auto file = dc::fs::test::build_hfe(layout, dc::fs::make_qdos_image(qdos_bench_files()).value());
+    run_image_maker(state, [&]() -> dc::Result<std::vector<u8>> {
+        auto disk = dc::fs::decode_hfe(file);
+        return disk.ok() ? dc::Result<std::vector<u8>>(std::move(disk.value().image)) : disk.error();
+    });
+}
+BENCHMARK(BM_HfeDecodeFm);
 
 /// Decodes the MFM tracks of an HFE file of a 1440 KiB floppy (80 cylinders, 2 sides, 18 sectors) into a flat image.
 void BM_HfeDecode(benchmark::State& state) {

@@ -107,6 +107,32 @@ TEST(Hfe, DecodesSamplerGeometries) {
     EXPECT_EQ(ak.value().image, akai_image);
 }
 
+/// Decodes the FM tracks of an 8-inch disk, with each cell one time and two times wide, and finds a bad CRC.
+TEST(Hfe, DecodesFmTracks) {
+    for (const bool wide : {false, true}) {
+        test::HfeLayout cmi;
+        cmi.cylinders = 3;
+        cmi.sectors = 26;
+        cmi.size_code = 0;
+        cmi.fm = true;
+        cmi.wide_cells = wide;
+        const auto image = make_image(cmi);
+        const auto disk = decode_hfe(test::build_hfe(cmi, image));
+        ASSERT_TRUE(disk.ok()) << disk.error().message;
+        EXPECT_EQ(disk.value().info.encoding, HfeEncoding::isoibm_fm);
+        EXPECT_EQ(disk.value().sectors_per_track, 26U);
+        EXPECT_EQ(disk.value().sector_size, 128U);
+        EXPECT_EQ(disk.value().missing, 0U) << wide;
+        EXPECT_EQ(disk.value().image, image) << wide;
+        cmi.bad_cylinder = 1;
+        cmi.bad_sector = 7;
+        const auto damaged = decode_hfe(test::build_hfe(cmi, image));
+        ASSERT_TRUE(damaged.ok()) << damaged.error().message;
+        EXPECT_EQ(damaged.value().missing, 2U);
+        EXPECT_EQ(damaged.value().bad_sectors.size(), 2U);
+    }
+}
+
 /// Reports a sector with a bad data CRC and counts it as missing.
 TEST(Hfe, ReportsABadSector) {
     test::HfeLayout layout;

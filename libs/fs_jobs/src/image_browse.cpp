@@ -70,6 +70,8 @@ const char* to_string(BrowseFileSystem file_system) noexcept {
         case BrowseFileSystem::amiga: return "Amiga";
         case BrowseFileSystem::apple2: return "Apple II";
         case BrowseFileSystem::adfs: return "Acorn ADFS";
+        case BrowseFileSystem::qdos: return "Fairlight CMI";
+        case BrowseFileSystem::cmi_voice: return "Fairlight CMI voice";
         case BrowseFileSystem::sp12: return "E-mu SP-12";
         case BrowseFileSystem::archive: return "Archive";
         case BrowseFileSystem::iso1999: return "ISO 9660:1999";

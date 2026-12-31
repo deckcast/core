@@ -3,7 +3,7 @@
 #pragma once
 
 /// @file
-/// A reader of the disks of the Ensoniq EPS, EPS-16 Plus, ASR-10, ASR-88, VFX-SD and SD-1 (roadmap of Dub,
+/// A reader and a maker of the disks of the Ensoniq EPS, EPS-16 Plus, ASR-10, ASR-88, VFX-SD and SD-1 (roadmap of Dub,
 /// milestone 5, step 9). The layout comes from the public description "Ensoniq Floppy Diskette Formats" by Gary
 /// Giebler: 512-byte blocks (a double density floppy has 1600, a high density ASR floppy 3200), the device ID block
 /// (block 1, with the geometry and the EPS-16 Plus label), the operating system block (block 2, which ends in "OS"),
@@ -121,5 +121,20 @@ private:
 /// Opens the Ensoniq disk of a source. It reads the device ID block, the operating system block and all
 /// directories. It fails with parse for a source without an Ensoniq disk.
 [[nodiscard]] Result<EnsoniqVolume> open_ensoniq(BlockSource& source, const ReadLimits& limits = {});
+
+/// A file to put on a new Ensoniq image.
+struct EnsoniqNewFile {
+    std::string name;      ///< The name: at most 12 characters. Letters become capitals.
+    u8 type{3};            ///< The file type of the directory: 3 is an EPS instrument.
+    std::vector<u8> data;  ///< The bytes. The last block is filled with zeros.
+};
+
+/// Makes the image of an EPS, EPS-16 Plus or ASR disk with the files in the main directory, one after the other. A high
+/// density disk is for the ASR only. The disk has no system. label is the label of the EPS-16 Plus and ASR: at most 7
+/// characters, or none. The first directory entry stays free, because the keyboards use it for the system. It fails
+/// with invalid_argument for a bad name or label, two files with the same name and type, a file without data, more than
+/// 38 files, or files that do not fit.
+[[nodiscard]] Result<std::vector<u8>> make_ensoniq_image(std::span<const EnsoniqNewFile> files,
+                                                         std::string_view label = {}, bool high_density = false);
 
 }  // namespace dc::fs
