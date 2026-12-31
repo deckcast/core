@@ -61,6 +61,8 @@ TEST(ScreenPreview, TellsTheContent) {
     EXPECT_EQ(preview.accessible_value(), "Last orders");
     preview.set_zones({{{}, client::SongFileContent{{client::MediaPlace::program, "1.cdg"}}}});
     EXPECT_EQ(preview.accessible_value(), "Karaoke file");
+    preview.set_zones({{{}, client::QuestionContent{"Question 1", "Name it", {"A", "B"}}}});
+    EXPECT_EQ(preview.accessible_value(), "Quiz: Name it");
 }
 
 }  // namespace

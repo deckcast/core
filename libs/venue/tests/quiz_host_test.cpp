@@ -80,6 +80,33 @@ TEST_F(QuizHostTest, RunsARound) {
     EXPECT_EQ(host_.ask_next(night_, round_, now_).error().code, ErrorCode::not_found);
 }
 
+/// Checks that a program that calls update() only at due_ms() does the same steps. The clock of the player stands still
+/// in the round, so that each fade is late.
+TEST_F(QuizHostTest, TellsTheNextStep) {
+    EXPECT_FALSE(host_.due_ms().has_value());
+    ASSERT_TRUE(host_.ask_next(night_, round_, now_).ok());
+    const s64 start = now_;
+    std::vector<s64> times;
+    std::string steps;
+    while (const auto due = host_.due_ms()) {
+        ASSERT_GE(*due, now_);
+        now_ = *due;
+        times.push_back(now_ - start);
+        steps += "-osaf"[static_cast<int>(host_.update(now_).value())];
+        ASSERT_LT(times.size(), 20U);
+    }
+    // The dash is the end of the song.
+    EXPECT_EQ(steps, "os-aos-aos-f");
+    times.resize(5);
+    EXPECT_EQ(times, (std::vector<s64>{8000, 18'000, 24'500, 26'000, 29'000}));
+    player_.run(2000);
+    ASSERT_TRUE(store_->ask_again(night_, store_->plan(night_).value().questions[0].id).ok());
+    ASSERT_TRUE(host_.ask_next(night_, round_, now_).ok());
+    ASSERT_TRUE(host_.show_answer(now_).ok());
+    host_.set_paused(true);
+    EXPECT_FALSE(host_.due_ms().has_value());
+}
+
 /// Checks the buttons of the host.
 TEST_F(QuizHostTest, TheButtons) {
     EXPECT_EQ(host_.show_answer(now_).error().code, ErrorCode::conflict);

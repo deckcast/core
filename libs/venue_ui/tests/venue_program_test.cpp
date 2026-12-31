@@ -19,6 +19,7 @@
 #include "db_test_util.hpp"
 #include "fake_platform.hpp"
 #include "guest_page_window.hpp"
+#include "quiz_page_window.hpp"
 #include "test_window.hpp"
 
 namespace {
@@ -26,6 +27,7 @@ namespace {
 using namespace dc::venue_ui;
 using dc::venue::GuestStore;
 using dc::venue::NightStore;
+using dc::venue::QuizStore;
 using dc::venue::TextState;
 using dc::venue_screens::ScreenService;
 using dc::venue_screens::ScreenShow;
@@ -115,6 +117,7 @@ protected:
             GuestService::open(config_, {.app = "vox", .site = {}, .songs = {}, .songs_to_sing = {}}).value();
         services_.nights = NightStore::open(config_, "vox").value();
         services_.phones = test::open_stores(config_, "vox");
+        services_.quiz = QuizStore::open(config_, "vox").value();
         window_ = std::make_unique<TestVenueWindow>(test_.root, test_.queue.post(), test_info(), services_);
         return *window_;
     }
@@ -125,6 +128,7 @@ protected:
         for (int i = 0; i < 2; ++i) {
             test_.queue.settle(window_->night_page()->link());
             test_.queue.settle(window_->guest_page()->link());
+            test_.queue.settle(window_->quiz_page()->link());
             test_.queue.settle(window_->screens_page()->link());
         }
         test_.layout();
@@ -154,7 +158,7 @@ TEST_F(VenueWindowTest, HasThePages) {
     // There are no songs, so the page has no switch for them.
     EXPECT_FALSE(shows(*test_.root.content(), "Sign up to sing"));
     EXPECT_TRUE(shows(*test_.root.content(), "Send a message to the screens"));
-    for (const char* command : {"view.guests", "view.screens", "view.night"}) {
+    for (const char* command : {"view.guests", "view.quiz", "view.screens", "view.night"}) {
         EXPECT_TRUE(window_->commands().run(command)) << command;
     }
 }
@@ -167,6 +171,7 @@ TEST_F(VenueWindowTest, ShowsTheProblems) {
     EXPECT_EQ(window.screens_page(), nullptr);
     EXPECT_EQ(window.night_page(), nullptr);
     EXPECT_EQ(window.guest_page(), nullptr);
+    EXPECT_EQ(window.quiz_page(), nullptr);
     EXPECT_EQ(window.problems(), std::vector<std::string>{});
     EXPECT_TRUE(shows(*test_.root.content(), "The port is in use."));
     EXPECT_TRUE(shows(*test_.root.content(), "The file is locked."));
@@ -211,6 +216,25 @@ TEST_F(VenueWindowTest, ShowsAMessageOfAGuest) {
     tick();
     tick();
     EXPECT_FALSE(window_->screens_page()->view().message);
+}
+
+/// A question of a different program goes to the screens of this one, and holds the messages of the guests back.
+TEST_F(VenueWindowTest, ShowsTheQuizOfADifferentProgram) {
+    const dc::s64 start = now_ms();
+    const auto night =
+        NightStore::open(config_, "floor").value()->add_night({0, "Friday", "", start, start + 14'400'000}).value();
+    auto quiz = QuizStore::open(config_, "floor").value();
+    ASSERT_TRUE(quiz->add_round({0, night, 0, "Round 1"}, std::vector{test::written("One?", {"A", "B"})}).ok());
+    open();
+    tick();
+    tick();
+    const auto question = quiz->plan(night).value().questions.at(0).id;
+    ASSERT_TRUE(quiz->ask(night, question, now_ms()).ok());
+    window_->quiz_page()->link().show(night);  // Reads the quiz now, and not after one second.
+    test_.queue.settle(window_->quiz_page()->link());
+    ASSERT_TRUE(window_->quiz_page()->picture().has_value());
+    EXPECT_EQ(window_->quiz_page()->picture()->question.text, "One?");
+    EXPECT_FALSE(window_->quiz_page()->view().hosting);
 }
 
 /// A night of next week that the staff plans is not the night of the phones.

@@ -547,6 +547,24 @@ void BM_RenderCard(benchmark::State& state) {
 }
 BENCHMARK(BM_RenderCard)->Arg(1)->Arg(2)->Unit(benchmark::kMicrosecond);
 
+/// Renders one step of a quiz question on a full screen of a TV: the bar and the seconds move.
+void BM_QuestionStep1080p(benchmark::State& state) {
+    Root root(Theme::make(Product::vox, Mode::dark));
+    auto& view = root.set_content(std::make_unique<QuestionView>(Question{
+        "Question 3 of 10", "Name this song", {"Dancing Queen", "Mamma Mia", "Waterloo", "Fernando"}, {}, {}}));
+    root.layout({1920, 1080});
+    SoftwareSurface surface({1920, 1080});
+    s64 step = 0;
+    for (auto _ : state) {
+        view.set_time({0, 15.0 - static_cast<f64>(step++ % 75) / QuestionView::steps_per_second, 15});
+        root.paint(surface.begin());
+        surface.end();
+        benchmark::DoNotOptimize(surface.pixels().data());
+    }
+    state.SetItemsProcessed(state.iterations());
+}
+BENCHMARK(BM_QuestionStep1080p)->Unit(benchmark::kMillisecond);
+
 /// Shows full frames of the whole gallery in a 1920 × 1080 window: painting, rendering and showing the frame.
 /// Argument 0 is the CPU renderer, which copies the frame to the window. Argument 1 is the GPU renderer.
 /// Skips when there is no window system, or no OpenGL 3.3 for the GPU case.

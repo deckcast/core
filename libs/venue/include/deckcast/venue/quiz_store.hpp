@@ -45,6 +45,10 @@ public:
     /// Adds a question at the end of its round, and gives its ID.
     [[nodiscard]] Result<QuizQuestionId> add_question(const QuizQuestion& question);
 
+    /// Changes the text, the answers, the song and the time of a question. Gives ErrorCode::conflict for a question
+    /// that the guests saw, because their answers have only the index of the choice.
+    [[nodiscard]] Result<void> set_question(const QuizQuestion& question);
+
     /// Removes a question with its answers. Gives ErrorCode::conflict for a question that is asked now.
     [[nodiscard]] Result<void> remove_question(NightId night, QuizQuestionId question);
 

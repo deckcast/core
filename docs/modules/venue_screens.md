@@ -39,7 +39,8 @@ The first line that applies gives the picture:
 1. The name of the screen, after `show_names()`.
 2. Black, after `set_black(true)`.
 3. A message for this screen, then a message for all the screens.
-4. The choice of the staff.
+4. The quiz of `set_quiz()`. A screen with the choice `black` does not show it.
+5. The choice of the staff.
 
 | Choice | Content |
 | --- | --- |
@@ -61,6 +62,7 @@ The program calls these functions of `RoomScreens` from the thread of its player
 | `set_lyrics()` | The lyrics, the CD+G file or the karaoke video of the song, and the files of the next song |
 | `set_song()` | The position when the song starts, stops or jumps |
 | `set_playing()` | The text for the choice `playing` |
+| `set_quiz()` | A question or a text of the quiz. `QuizScreen` in [dc_venue_ui](venue_ui.md) makes it |
 
 `start_test()` plays a test song of 60 seconds with no sound. A song of the program ends it.
 

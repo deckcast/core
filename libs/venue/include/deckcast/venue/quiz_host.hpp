@@ -52,6 +52,10 @@ public:
     /// of the player comes back.
     [[nodiscard]] Result<QuizStep> update(s64 now_ms);
 
+    /// Gives the time of the next step of update(), or nothing when no step comes. A program with a slow database uses
+    /// it to call update() only when it has work.
+    [[nodiscard]] std::optional<s64> due_ms() const noexcept;
+
     /// Shows the right answer now.
     [[nodiscard]] Result<void> show_answer(s64 now_ms);
 
@@ -62,7 +66,10 @@ public:
     [[nodiscard]] Result<void> skip(s64 now_ms);
 
     /// Stops after the question that is asked now, or goes on with the next one. The song goes on too.
-    void set_paused(bool paused) noexcept { paused_ = paused; }
+    void set_paused(bool paused) noexcept {
+        paused_ = paused;
+        fades_ = false;
+    }
 
     /// Tells if the quiz stops after the question.
     [[nodiscard]] bool paused() const noexcept { return paused_; }
@@ -90,6 +97,7 @@ private:
     s64 next_ms_{0};        ///< When the next question comes. It has a meaning only after the answer.
     bool opened_{false};    ///< The guests see the question.
     bool has_song_{false};  ///< The song in the player is of the quiz.
+    bool fades_{false};     ///< The song of the last question fades. A song that plays now is still of the quiz.
     bool paused_{false};
 };
 

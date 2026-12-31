@@ -29,11 +29,25 @@ void MessageRota::update(const GuestInbox& inbox, s64 now_ms) {
     seen_.clear();
     std::ranges::transform(approved, std::back_inserter(seen_), &venue::GuestMessage::id);
 
-    if (current_ && !is_approved(current_->id)) {
+    if (current_ && !is_approved(current_->message.id)) {
         // A message that is over is not on the screens, and a message of the staff can be there.
         if (now_ms < current_->ends_ms) {
             hide_();
         }
+        current_.reset();
+    }
+    tick(now_ms);
+}
+
+/// Puts the present message back at the start of the list.
+void MessageRota::set_held(bool held, s64 now_ms) {
+    if (held == held_) {
+        return;
+    }
+    held_ = held;
+    if (held && current_ && now_ms < current_->ends_ms) {
+        hide_();
+        waiting_.insert(waiting_.begin(), std::move(current_->message));
         current_.reset();
     }
     tick(now_ms);
@@ -45,11 +59,10 @@ void MessageRota::tick(s64 now_ms) {
         return;
     }
     current_.reset();
-    if (!waiting_.empty()) {
-        const venue::GuestMessage next = std::move(waiting_.front());
+    if (!held_ && !waiting_.empty()) {
+        current_ = Current{std::move(waiting_.front()), now_ms + message_show_ms};
         waiting_.erase(waiting_.begin());
-        current_ = Current{next.id, now_ms + message_show_ms};
-        show_(next, current_->ends_ms);
+        show_(current_->message, current_->ends_ms);
     }
 }
 

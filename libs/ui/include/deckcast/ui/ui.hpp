@@ -32,6 +32,7 @@
 #include <deckcast/ui/path.hpp>
 #include <deckcast/ui/popup.hpp>
 #include <deckcast/ui/qr_view.hpp>
+#include <deckcast/ui/question.hpp>
 #include <deckcast/ui/root.hpp>
 #include <deckcast/ui/schedule.hpp>
 #include <deckcast/ui/scroll.hpp>

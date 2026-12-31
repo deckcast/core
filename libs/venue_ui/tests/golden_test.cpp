@@ -10,6 +10,7 @@
 #include "filler_window.hpp"
 #include "golden_compare.hpp"
 #include "guest_page_window.hpp"
+#include "quiz_page_window.hpp"
 #include "sample_night.hpp"
 
 #include <gtest/gtest.h>
@@ -84,6 +85,34 @@ TEST(VenueGolden, GuestPageInFloor) {
     window.select(0);
     ui::expect_golden(dc::app::draw_root(window.root, {1100, 760}, 1.0F), DC_VENUE_UI_GOLDEN_DIR,
                       "guest_page_floor_dark.png");
+}
+
+/// Checks the page of the quiz host in Vox, while the guests answer the third question.
+TEST(VenueGolden, QuizInVox) {
+    const dc::db::test::TempDatabase file("venue_ui_golden");
+    dc::db::Config config;
+    config.file = file.path();
+    test::QuizPageWindow window(config, ui::Theme::make(ui::Product::vox, ui::Mode::dark));
+    window.add_round({test::written("Which band had seven number one songs?", {"The Lumen Coast", "Night Ferry"}),
+                      test::written("What year is this from?", {"1984", "1979", "1991", "1988"}),
+                      test::written("Name this song", {"Late Shift", "Lowlands Dub", "Harbor Lights", "Paper Moon"}),
+                      test::written("Finish the lyric: Under the neon light", {"we sing", "we wait"}, 20'000)});
+    ASSERT_TRUE(window.click("Start the round"));
+    const std::vector<const char*> names{"Priya", "Big Mike", "Jordan", "Dev", "Alexis"};
+    for (dc::s64 question = 0; question < 3; ++question) {
+        window.run(question == 0 ? 8000 : 10'900);
+        for (dc::usize i = 0; i < names.size(); ++i) {
+            window.run(500);
+            window.answer(names[i], (static_cast<dc::s64>(i) + question) % 4 == 3 ? 1 : 0);
+        }
+        window.run(500);
+        if (question < 2) {
+            ASSERT_TRUE(window.click("Show the answer now"));
+        }
+    }
+    window.select("Questions of the round", 3);
+    window.layout();
+    ui::expect_golden(dc::app::draw_root(window.root, {1200, 860}, 1.0F), DC_VENUE_UI_GOLDEN_DIR, "quiz_vox_dark.png");
 }
 
 /// Checks the screen of the guests, after a guest added a song.

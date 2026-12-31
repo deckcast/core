@@ -641,6 +641,29 @@ std::unique_ptr<Widget> lyrics() {
     return card("Lyrics display", "Vox", std::move(v));
 }
 
+/// Makes the Quiz question card: the count-down, a question with a long answer, and the right answer with two choices.
+std::unique_ptr<Widget> question() {
+    auto c = column(10);
+    const auto add = [&c](Question q, const QuestionTime& time) {
+        auto& view = c->emplace<QuestionView>(std::move(q));
+        view.set_time(time);
+    };
+    Question q{"Question 3 of 10",
+               "Name this song",
+               {"Dancing Queen", "Mamma Mia", "Gimme! Gimme! Gimme! (A Man After Midnight)", "Waterloo"},
+               std::nullopt,
+               {}};
+    add(q, {2.4, 15, 15});
+    add(q, {0, 9.1, 15});
+    add({"Question 4 of 10",
+         "Which one of these two bands had a number one song in eleven countries in the same summer?",
+         {"The Lumen Coast", "Night Ferry"},
+         1,
+         {6, 21}},
+        {});
+    return card("Quiz question", "Vox, Floor", std::move(c));
+}
+
 /// Gives the events of the scheduling cards: a week of gigs, radio shows and prep in December 2026.
 std::vector<ScheduleEvent> gigs() {
     const Color air = product_color(Product::air, Mode::dark);
@@ -947,6 +970,7 @@ std::vector<Entry> entries() {
         {"notice", notices, 520},
         {"notes", notes, 400},
         {"lyrics", lyrics, 600},
+        {"question", question, 480},
         {"calendar", calendar, 760},
         {"week", week, 760},
         {"agenda", agenda, 420},

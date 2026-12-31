@@ -2,6 +2,9 @@
 // Copyright (C) 2026 The DeckCast authors
 #include <deckcast/venue_ui/screen_preview.hpp>
 
+#include <deckcast/server/live.hpp>
+#include <deckcast/venue_ui/quiz_screen.hpp>
+
 #include <algorithm>
 #include <cmath>
 #include <string_view>
@@ -89,6 +92,11 @@ struct ContentPainter {
         }
     }
 
+    /// Paints the same picture as the screen.
+    void operator()(const client::QuestionContent& question) const {
+        ui::paint_question(painter, ctx, r, question_of(question), time_of(question, server::live_time_ns()));
+    }
+
     /// Gives the size of the text for the height of the zone.
     [[nodiscard]] f32 line_size() const { return std::clamp(std::floor(r.height * 0.14F), 6.0F, 18.0F); }
 };
@@ -103,6 +111,8 @@ struct ContentName {
     std::string operator()(const client::LyricsContent& /*lyrics*/) const { return "Lyrics"; }
     /// Gives the title.
     std::string operator()(const client::TextContent& text) const { return text.title; }
+    /// Gives the question.
+    std::string operator()(const client::QuestionContent& question) const { return "Quiz: " + question.text; }
 };
 
 }  // namespace

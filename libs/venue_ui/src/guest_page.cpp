@@ -67,9 +67,9 @@ void GuestLink::answer(const GuestMessage& message, TextState state) {
              GuestStores& stores, venue::NightId&) { return stores.guests->set_state(night, id, state, now, seen); });
 }
 
-/// Uses the night of the message, because the page can show a different night when the work runs.
-void GuestLink::block(const GuestMessage& message) {
-    edit([phone = message.phone, night = message.night, now = clock_()](GuestStores& stores, venue::NightId&) {
+/// Takes the night, because the page can show a different night when the work runs.
+void GuestLink::block(venue::NightId night, venue::PhoneId phone) {
+    edit([phone, night, now = clock_()](GuestStores& stores, venue::NightId&) {
         return venue::block_phone(*stores.guests, *stores.requests, night, phone, now);
     });
 }
@@ -136,7 +136,10 @@ void GuestPage::build_switches(ui::Stack& column) {
         fields.check("Sign up to sing", options_.settings.singing_on);
     }
     fields.check("Send a message to the screens", options_.settings.messages_on);
-    form->add_note("A message waits here until you approve it.");
+    if (options_.has_quiz) {
+        fields.check("Play the quiz", options_.settings.quiz_on);
+    }
+    form->add_note("A message waits here until you approve it. The quiz shows only while a round runs.").set_wrap(true);
     column.emplace<ui::Panel>("What guests can do").set_body(std::move(form));
 }
 

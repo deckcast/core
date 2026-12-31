@@ -4,10 +4,10 @@
 # The page of the screens and the frame of the programs need dc_venue_screens and dc_venue_web, which are not there
 # without the network.
 if(DC_LIB_venue_screens)
-  set(_dc_screens_sources src/screen_preview.cpp src/screens_link.cpp src/screens_page.cpp
+  set(_dc_screens_sources src/quiz_screen.cpp src/screen_preview.cpp src/screens_link.cpp src/screens_page.cpp
     src/venue_program.cpp)
   set(_dc_screens_deps deckcast::net deckcast::venue_screens deckcast::venue_web)
-  set(_dc_screens_tests tests/screen_preview_test.cpp tests/screens_golden_test.cpp tests/screens_page_test.cpp
+  set(_dc_screens_tests tests/quiz_screen_test.cpp tests/screen_preview_test.cpp tests/screens_golden_test.cpp tests/screens_page_test.cpp
     tests/venue_program_test.cpp)
   set(_dc_screens_benchmarks bench/screens_page_bench.cpp)
 else()
@@ -28,6 +28,9 @@ dc_add_library(venue_ui
     src/night_page.cpp
     src/night_text.cpp
     src/night_timeline.cpp
+    src/quiz_link.cpp
+    src/quiz_page.cpp
+    src/quiz_picture.cpp
     src/setting_fields.cpp
     ${_dc_screens_sources}
   DEPS
@@ -48,8 +51,11 @@ dc_add_library(venue_ui
     tests/night_page_test.cpp
     tests/night_text_test.cpp
     tests/night_timeline_test.cpp
+    tests/quiz_page_test.cpp
+    tests/quiz_picture_test.cpp
     ${_dc_screens_tests}
   BENCHMARKS
+    bench/quiz_page_bench.cpp
     bench/venue_ui_bench.cpp
     ${_dc_screens_benchmarks})
 

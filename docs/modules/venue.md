@@ -219,7 +219,7 @@ auto step = host.update(now);
 | `shown` | The right answer and the points |
 | `skipped` | Nothing. The question gives no points |
 
-A night has one question that is asked at a time. The start is some seconds after the click of the host, so that all the phones show the question together. The first answer of a phone counts. The store tests the time of the server, and not the time of the phone.
+`QuizStore::set_question()` changes a question only in the state `ready`. A night has one question that is asked at a time. The start is some seconds after the click of the host, so that all the phones show the question together. The first answer of a phone counts. The store tests the time of the server, and not the time of the phone.
 
 ### Points
 
@@ -230,7 +230,7 @@ A right answer gives 1,000 points. When `faster_more` is on, the points go down 
 
 ### Host
 
-`QuizHost::update()` starts the song, shows the answer at the end of the time, and asks the next question after 8 seconds. `set_paused()` stops after the question. The song goes on after the answer, but not after a lyric question. The host does not stop a song of a singer or a DJ. Quiz songs do not count as plays, so do not record them in the play history. Do not tell them to the guest page with `song_started()`, because this gives the answer.
+`QuizHost::update()` starts the song, shows the answer at the end of the time, and asks the next question after 8 seconds. `due_ms()` gives the time of the next step, so that a worker thread sleeps until then. `set_paused()` stops after the question. The song goes on after the answer, but not after a lyric question. The host does not stop a song of a singer or a DJ. Quiz songs do not count as plays, so do not record them in the play history. Do not tell them to the guest page with `song_started()`, because this gives the answer.
 
 ## Changes from other programs
 

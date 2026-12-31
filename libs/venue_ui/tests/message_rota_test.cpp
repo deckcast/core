@@ -51,6 +51,21 @@ TEST_F(MessageRotaTest, ShowsOneAfterTheOther) {
     EXPECT_EQ(log_, (std::vector<std::string>{"2@20100", "1@40100"}));
 }
 
+/// A message that the quiz interrupts shows again later with its full time.
+TEST_F(MessageRotaTest, WaitsForTheQuiz) {
+    rota_.update(inbox({}), 0);
+    const GuestInbox two = inbox({message(1, TextState::shown, 10), message(2, TextState::shown, 20)});
+    rota_.update(two, 100);
+    rota_.set_held(true, 5000);
+    rota_.set_held(true, 6000);
+    rota_.tick(50'000);
+    rota_.update(two, 60'000);
+    EXPECT_EQ(log_, (std::vector<std::string>{"1@20100", "hide"}));
+    rota_.set_held(false, 70'000);
+    rota_.tick(90'000);
+    EXPECT_EQ(log_, (std::vector<std::string>{"1@20100", "hide", "1@90000", "2@110000"}));
+}
+
 /// A program that starts again does not show the old messages.
 TEST_F(MessageRotaTest, IgnoresOldMessages) {
     rota_.update(inbox({message(1, TextState::shown, 10)}), 100);
