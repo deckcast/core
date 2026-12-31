@@ -87,12 +87,12 @@ TEST(VenueGolden, GuestPageInFloor) {
                       "guest_page_floor_dark.png");
 }
 
-/// Checks the page of the quiz host in Vox, while the guests answer the third question.
-TEST(VenueGolden, QuizInVox) {
+/// Checks the page of the quiz host with a theme, while the guests answer the third question.
+void expect_quiz_page(const ui::Theme& theme, const char* golden) {
     const dc::db::test::TempDatabase file("venue_ui_golden");
     dc::db::Config config;
     config.file = file.path();
-    test::QuizPageWindow window(config, ui::Theme::make(ui::Product::vox, ui::Mode::dark));
+    test::QuizPageWindow window(config, theme);
     window.add_round({test::written("Which band had seven number one songs?", {"The Lumen Coast", "Night Ferry"}),
                       test::written("What year is this from?", {"1984", "1979", "1991", "1988"}),
                       test::written("Name this song", {"Late Shift", "Lowlands Dub", "Harbor Lights", "Paper Moon"}),
@@ -112,7 +112,13 @@ TEST(VenueGolden, QuizInVox) {
     }
     window.select("Questions of the round", 3);
     window.layout();
-    ui::expect_golden(dc::app::draw_root(window.root, {1200, 860}, 1.0F), DC_VENUE_UI_GOLDEN_DIR, "quiz_vox_dark.png");
+    ui::expect_golden(dc::app::draw_root(window.root, {1200, 860}, 1.0F), DC_VENUE_UI_GOLDEN_DIR, golden);
+}
+
+/// Checks the page of the quiz host in the two programs.
+TEST(VenueGolden, QuizInBothPrograms) {
+    expect_quiz_page(ui::Theme::make(ui::Product::vox, ui::Mode::dark), "quiz_vox_dark.png");
+    expect_quiz_page(ui::Theme::make(ui::Product::floor, ui::Mode::light), "quiz_floor_light.png");
 }
 
 /// Checks the screen of the guests, after a guest added a song.
