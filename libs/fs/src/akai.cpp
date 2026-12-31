@@ -267,7 +267,7 @@ Result<std::vector<u8>> make_akai_image(AkaiFamily family, bool high_density, st
         return fail(ErrorCode::invalid_argument,
                     "An Akai disk of this kind has at most " + std::to_string(layout.entries) + " files");
     }
-    const usize blocks = high_density ? kHighDensityBlocks : kDoubleDensityBlocks;
+    const usize blocks = static_cast<usize>(high_density ? kHighDensityBlocks : kDoubleDensityBlocks);
     std::vector<u8> image(blocks * kAkaiBlockBytes, 0);
     /// Writes the FAT entry of a block.
     const auto set_fat = [&image](usize block, u32 value) { put_le16(&image[kFatAt + block * 2], value); };
