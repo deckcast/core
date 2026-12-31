@@ -262,5 +262,62 @@ TEST(Ensoniq, RefusesABadGkhHeader) {
     EXPECT_FALSE(gkh_data_offset(file).ok());
 }
 
+/// A new disk of each density opens with its geometry, its label, its files and the count of its free blocks.
+TEST(Ensoniq, MakesDisksThatTheReaderOpens) {
+    for (const bool high : {false, true}) {
+        std::vector<u8> a(1000);
+        for (usize i = 0; i < a.size(); ++i) {
+            a[i] = static_cast<u8>(i * 7);
+        }
+        const std::vector<u8> b(512 * 200, 0x31);
+        auto image = make_ensoniq_image(std::vector<EnsoniqNewFile>{{"Drum Kit", 3, a}, {"PADS", 3, b}}, "drums", high);
+        ASSERT_TRUE(image.ok()) << image.error().message;
+        MemorySource src(image.value(), 512);
+        ASSERT_TRUE(has_ensoniq(src));
+        auto volume = open_ensoniq(src);
+        ASSERT_TRUE(volume.ok()) << volume.error().message;
+        auto& v = volume.value();
+        EXPECT_EQ(v.info().family, EnsoniqFamily::eps);
+        EXPECT_EQ(v.info().label, "DRUMS");
+        EXPECT_EQ(v.info().blocks, high ? 3200U : 1600U);
+        EXPECT_EQ(v.info().sectors, high ? 20U : 10U);
+        EXPECT_FALSE(v.info().has_os);
+        const u32 first = high ? 24 : 15;
+        EXPECT_EQ(v.info().free_blocks, v.info().blocks - first - 202);
+        const auto files = v.list(v.root()).value();
+        ASSERT_EQ(files.size(), 2U);
+        EXPECT_EQ(files[0].name, "DRUM KIT");
+        const auto facts = v.file_info(files[1]).value();
+        EXPECT_EQ(facts.type, 3);
+        EXPECT_EQ(facts.first_block, first + 2);
+        EXPECT_EQ(facts.contiguous, 200U);
+        std::vector<u8> out(1024);
+        EXPECT_EQ(v.read(files[0], 0, out).value(), 1024U);
+        EXPECT_TRUE(std::equal(a.begin(), a.end(), out.begin()));
+        EXPECT_TRUE(std::all_of(out.begin() + 1000, out.end(), [](u8 c) { return c == 0; }));
+    }
+}
+
+/// Files that do not fit, equal names, bad names and more than 38 files are refused. A disk that is exactly full is
+/// good.
+TEST(Ensoniq, RefusesFilesThatCannotBeOnADisk) {
+    using Files = std::vector<EnsoniqNewFile>;
+    const std::vector<u8> data(10, 1);
+    EXPECT_TRUE(make_ensoniq_image(Files{{"A", 3, std::vector<u8>(1585 * 512)}}).ok());
+    EXPECT_FALSE(make_ensoniq_image(Files{{"A", 3, std::vector<u8>(1585 * 512 + 1)}}).ok());
+    EXPECT_FALSE(make_ensoniq_image(Files{{"A", 3, data}, {"a", 3, data}}).ok());
+    EXPECT_FALSE(make_ensoniq_image(Files{{"", 3, data}}).ok());
+    EXPECT_FALSE(make_ensoniq_image(Files{{"THIRTEEN CHAR", 3, data}}).ok());
+    EXPECT_FALSE(make_ensoniq_image(Files{{"A", 3, {}}}).ok());
+    EXPECT_FALSE(make_ensoniq_image({}, "TOO LONG").ok());
+    Files many;
+    for (int i = 0; i < 38; ++i) {
+        many.push_back({"F" + std::to_string(i), 3, data});
+    }
+    EXPECT_TRUE(make_ensoniq_image(many).ok());
+    many.push_back({"LAST", 3, data});
+    EXPECT_FALSE(make_ensoniq_image(many).ok());
+}
+
 }  // namespace
 }  // namespace dc::fs
