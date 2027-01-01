@@ -11,6 +11,7 @@
 | `deckcast/base/log.hpp` | `dc::log`: a thread-safe log with levels and a replaceable sink |
 | `deckcast/base/ring_buffer.hpp` | `dc::RingBuffer<T>`: a lock-free queue for one producer thread and one consumer thread |
 | `deckcast/base/object_pool.hpp` | `dc::ObjectPool`: lends objects to threads, for example database connections |
+| `deckcast/base/cpu.hpp` | `dc::cpu_level()`: the vector instructions of the processor, to select the fastest version of a function |
 | `deckcast/base/thread_pool.hpp` | `dc::ThreadPool`: worker threads for background jobs |
 | `deckcast/base/background_worker.hpp` | `dc::BackgroundWorker`: a mixin that gives an object one worker thread, a cancel flag and a wait for the user. The pages of the programs use it |
 | `deckcast/base/path.hpp` | Conversion between UTF-8 text and `std::filesystem::path`, and `dc::lower_extension()`: the extension of a file in lower case, with its dot |

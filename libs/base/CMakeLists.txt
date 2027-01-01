@@ -28,6 +28,7 @@ dc_add_library(base
     src/byte_range.cpp
     src/clock.cpp
     src/cron.cpp
+    src/cpu.cpp
     src/crypto.cpp
     src/csv.cpp
     src/drives.cpp
@@ -70,6 +71,7 @@ dc_add_library(base
     tests/cancel_test.cpp
     tests/civil_test.cpp
     tests/clock_test.cpp
+    tests/cpu_test.cpp
     tests/cron_test.cpp
     tests/crypto_test.cpp
     tests/drives_test.cpp

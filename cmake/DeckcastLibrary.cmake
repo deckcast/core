@@ -51,3 +51,41 @@ function(dc_add_library name)
     set_property(GLOBAL APPEND PROPERTY DC_BENCHMARK_TARGETS ${target}_bench)
   endif()
 endfunction()
+
+# dc_add_cpu_versions(<target> DEFINE <name> [BASE <files...>] [AVX2 <files...>] [AVX512 <files...>])
+# Adds files with the same code for different vector instructions to a target. The program selects a version with
+# dc::cpu_level(). AVX2 and AVX512 are for x86-64 only. When the build has them, the target gets the private
+# definition DEFINE. No version joins a multiplication and an addition, so all versions give the same numbers.
+# The code of these files must not use inline functions of other headers. See libs/analog/src/rf/kernels.inl.
+function(dc_add_cpu_versions target)
+  cmake_parse_arguments(ARG "" "DEFINE" "BASE;AVX2;AVX512" ${ARGN})
+  include(CheckCXXSourceCompiles)
+  # A macOS build for two processors does not pass this test, because one of them is Arm.
+  check_cxx_source_compiles("
+    #if !defined(__x86_64__) && !defined(_M_X64)
+    #error Not x86-64
+    #endif
+    int main() { return 0; }" DC_TARGET_IS_X86_64)
+
+  if(NOT CMAKE_CXX_COMPILER_FRONTEND_VARIANT STREQUAL "MSVC" AND NOT MSVC)
+    set(exact -ffp-contract=off -fno-trapping-math -fno-math-errno)
+    set(avx2 -mavx2 -mfma)
+    set(avx512 -mavx512f -mavx512bw -mavx512dq -mavx512vl -mfma -mprefer-vector-width=512)
+  else()
+    set(exact "")
+    if(CMAKE_CXX_COMPILER_ID MATCHES "Clang")
+      set(exact /clang:-ffp-contract=off)
+    endif()
+    set(avx2 /arch:AVX2)
+    set(avx512 /arch:AVX512)
+  endif()
+
+  target_sources(${target} PRIVATE ${ARG_BASE})
+  set_source_files_properties(${ARG_BASE} PROPERTIES COMPILE_OPTIONS "${exact}")
+  if(DC_TARGET_IS_X86_64)
+    target_sources(${target} PRIVATE ${ARG_AVX2} ${ARG_AVX512})
+    set_source_files_properties(${ARG_AVX2} PROPERTIES COMPILE_OPTIONS "${exact};${avx2}")
+    set_source_files_properties(${ARG_AVX512} PROPERTIES COMPILE_OPTIONS "${exact};${avx512}")
+    target_compile_definitions(${target} PRIVATE ${ARG_DEFINE}=1)
+  endif()
+endfunction()

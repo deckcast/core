@@ -44,6 +44,8 @@ struct DecoderOptions {
     /// The output speakers as ChannelBit flags. The channels then come in the order of the bits, from the lowest, and
     /// the mask sets the channel count. 0 uses channels.
     u64 channel_mask{0};
+    /// The number of threads. More than 1 helps only with FLAC, and only when the caller reads long parts.
+    usize threads{1};
 };
 
 /// The speaker flags of a channel mask (the values of the FFmpeg channel layout API, which are also the WAVE

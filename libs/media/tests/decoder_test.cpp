@@ -8,6 +8,7 @@
 
 #include <gtest/gtest.h>
 
+#include <algorithm>
 #include <cmath>
 #include <fstream>
 #include <memory>
@@ -103,6 +104,35 @@ TEST(Decoder, SeeksExactly) {
                     << path << " target " << target << " sample " << i;
             }
         }
+    }
+}
+
+/// Checks that a FLAC file gives the same samples with many threads, also after a seek and at the end.
+TEST(Decoder, DecodesFlacWithThreads) {
+    const TempFile flac("threads.flac");
+    const auto in = dc::media::test::make_signal(44100, 44100 * 30);
+    dc::media::EncoderOptions options;
+    options.codec = dc::media::Codec::flac;
+    ASSERT_TRUE(dc::media::encode_file(flac.path(), in, options).ok());
+    dc::media::DecoderOptions threads;
+    threads.threads = 4;
+    const auto all = dc::media::decode_file(flac.path(), threads);
+    ASSERT_TRUE(all.ok());
+    EXPECT_TRUE(all.value().samples == in.samples);
+
+    auto d = Decoder::open(flac.path(), threads);
+    ASSERT_TRUE(d.ok());
+    std::vector<f32> block(2 * 5000);
+    // The last frames of the file need a second try in FFmpeg.
+    for (const s64 target : {s64{900000}, s64{12345}, s64{44100 * 30 - 3000}, s64{0}, s64{44100 * 30 - 5000}}) {
+        ASSERT_TRUE(d.value()->seek(target).ok());
+        const auto n = d.value()->read(block);
+        ASSERT_TRUE(n.ok());
+        const auto from = static_cast<usize>(target) * 2;
+        ASSERT_EQ(n.value(), std::min<usize>(5000, 44100 * 30 - static_cast<usize>(target)));
+        EXPECT_TRUE(std::equal(block.begin(), block.begin() + static_cast<dc::ssize>(2 * n.value()),
+                               in.samples.begin() + static_cast<dc::ssize>(from)))
+            << target;
     }
 }
 

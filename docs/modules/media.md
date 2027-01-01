@@ -30,6 +30,8 @@ These classes are not for the audio thread, because they allocate and do file I/
 
 A damaged packet is skipped, as players do. A file that is not audio gives an error.
 
+`DecoderOptions::threads` sets the number of threads for FLAC. Each FLAC frame is independent, so some threads decode groups of 32 packets, each with its own FFmpeg decoder. The samples are the same as with one thread. The other codecs use one thread. More threads help only a caller that reads long parts, for example the raw capture of a LaserDisc: 4 million samples take 55 ms with one thread and 22 ms with four.
+
 `Decoder::open_memory(bytes, name)` decodes the bytes of a file in memory (`dc::SharedBytes`, from `dc::read_file_bytes()`). The decoder keeps the bytes and does no file I/O, so it continues to work when the drive of the file is removed. The name helps FFmpeg to find the format. All other functions are the same as for a file. See [specs/removable-drives.md](../specs/removable-drives.md).
 
 ## Encode

@@ -12,7 +12,7 @@
 | `deckcast/dsp/eq.hpp` | `ThreeBandEq`: low shelf, mid peak and high shelf |
 | `deckcast/dsp/meter.hpp` | `peak`, `rms` and `PeakMeter` |
 | `deckcast/dsp/loudness.hpp` | `LoudnessMeter`: loudness (LUFS), loudness range and true peak |
-| `deckcast/dsp/fft.hpp` | `RealFft` (FFT of real signals) and `hann_window` |
+| `deckcast/dsp/fft.hpp` | `RealFft` (FFT of real signals), `ComplexInverseFft` and `hann_window` |
 | `deckcast/dsp/linear_phase.hpp` | `design_linear_phase_fir`, `linear_phase_taps_for`, `FirConvolver` and `filter_linear_phase` |
 | `deckcast/dsp/denormal.hpp` | `DenormalGuard`: flushes denormal floats to zero on the current thread |
 | `deckcast/dsp/dynamics.hpp` | `Compressor`, `ThreeBandCrossover`, `MultibandCompressor` and `Limiter`, for mastering |

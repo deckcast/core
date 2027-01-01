@@ -51,7 +51,7 @@
 | [modules/sacd.md](modules/sacd.md) | The `dc_sacd` library: the project of an SACD album (discs, areas, clips, tracks, index points and text), its rules check, its project file, the render of its areas and the SACD image writer |
 | [modules/vcd.md](modules/vcd.md) | The `dc_vcd` library: the model of a Video CD or Super Video CD with its playback control, the reader of MPEG program streams, the tables of the disc and the writer of its raw sectors |
 | [modules/minidisc.md](modules/minidisc.md) | The `dc_minidisc` library: MiniDisc titles and groups, the UTOC, the track layout of a disc, AEA (ATRAC1) files and the NetMD USB protocol |
-| [modules/analog.md](modules/analog.md) | The `dc_analog` library: LaserDisc and tape captures of ld-decode and vhs-decode. The reader of the file sets, the colour decoder, the decoder of the digital track, and the export of the video, the sound and a disc image |
+| [modules/analog.md](modules/analog.md) | The `dc_analog` library: LaserDisc and tape captures. The decoder for the raw capture of a LaserDisc, a VHS tape or an S-VHS tape, the reader of the file sets of ld-decode and vhs-decode, the colour decoder, the decoder of the digital track, and the export of the video, the sound and a disc image |
 | [modules/media.md](modules/media.md) | The `dc_media` library: decode and encode audio files with FFmpeg, and the encode queue |
 | [modules/stems.md](modules/stems.md) | The `dc_stems` library: AI stem separation with HT-Demucs and MDX-Net models on ONNX Runtime |
 | [modules/tags.md](modules/tags.md) | The `dc_tags` library: read and write the tags of audio files with TagLib, and read the Serato DJ data in the tags |

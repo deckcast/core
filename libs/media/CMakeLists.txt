@@ -7,6 +7,7 @@ dc_add_library(media
     src/dvd_video.cpp
     src/encode_queue.cpp
     src/encoder.cpp
+    src/frame_decoder.cpp
     src/video_reader.cpp
     src/video_writer.cpp
   DEPS
